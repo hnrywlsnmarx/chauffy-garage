@@ -1,0 +1,98 @@
+# Chauffy Garage — Panel Web Direktur & Admin
+
+@AGENTS.md
+
+## 1. Konteks
+- Panel web untuk app **Chauffy**, pencatat jam kerja supir pribadi direktur. Jam jemput = mulai kerja, antar pulang = selesai kerja.
+- Memakai project Supabase yang **sama** dengan app Flutter di `d:\databaru\flutter\chauffy` (Singapore, `https://fzyoxgqiiakhlkpkejid.supabase.co`).
+- Pengguna: driver (hanya app Flutter), direktur, dan Henry (developer + admin).
+- Komunikasi dalam Bahasa Indonesia.
+
+## 2. Status (per 2026-12-16)
+Sudah selesai dan sudah dicek:
+- **Akses** memakai `profiles.role` + `is_active`. `garage_admins`/`is_garage_admin()` sudah dihapus di DB (migrasi `20261216030000_drop_garage_admins.sql`, sudah dijalankan). Henry sudah bisa login.
+- **i18n** en (default) / id / it lewat segmen `app/[lang]` + `next/root-params` + kamus TS. Tombol bendera ada di setiap layar.
+- **Perjalanan** (`/[lang]/shifts`): `shift_overview` per bulan.
+- **Rekap** (`/[lang]/rekap`): `daily_summary` + total per driver + Export Excel (`/[lang]/rekap/export?month=YYYY-MM`, `lib/report.ts` dengan exceljs): satu sheet per driver (nama, bulan, header di baris 6), satu baris per tanggal (mulai, selesai, jam kerja dan lembur dalam jam desimal, keterangan), warna akhir pekan/libur nasional/cuti bersama, total, legenda. Format diambil dari `public/docs/format-report.xlsx`.
+- **Pengaturan** (`/[lang]/settings`, khusus admin): tambah/hapus aturan kerja (`add_work_policy`, `delete_work_policy`), ubah role/aktif/WA pengguna (`update_staff_profile`), CRUD titik jemput (RLS). Migrasi `20261216040000_panel_settings.sql` sudah dijalankan. Server action di `settings/actions.ts` cek `canEdit` dulu, lalu DB yang menegakkan.
+- **Menu bisa disembunyikan** dari Pengaturan → Menu (tabel `menu_settings`, RPC `set_menu_visible`). Berlaku untuk semua orang termasuk admin; halaman yang disembunyikan ikut ditutup (redirect ke menu pertama yang tampil) dan Export Excel ikut menu Rekap. Pengaturan selalu tampil untuk admin; minimal satu menu lain harus tampil (ditegakkan di RPC). Daftar menu ada di `lib/menus.ts`, cek akses di `lib/menu-access.ts` (`requireMenu`). Keputusan Henry 2026-12-16.
+- **Menu parent/child** (keputusan Henry 2026-12-16): Dashboard · Absensi → Absensi Driver (`attendance`), Rekap Absensi (`attendance_summary`) · Perjalanan → Perjalanan Driver (`shifts`), Rekap Perjalanan (`rekap`) · Pengaturan. Pohon di `lib/menus.ts` (`navTree`), sidebar di `components/nav-links.tsx`. Grup tanpa anak yang tampil ikut hilang. Key menu tetap (`shifts`, `rekap`) supaya data `menu_settings` lama tidak berubah.
+- **Rekap Absensi** (`/[lang]/attendance/summary` + `/export`): RPC `attendance_summary(p_from, p_to)`. **Gaji dihitung dari absensi, bukan perjalanan** (keputusan Henry 2026-12-16). Aturan: jam kerja 07:00–17:00; waktu sebelum `work_start` tidak dihitung (migrasi `20261216110000`); waktu setelah `work_end` = overtime; di akhir pekan (kalau `weekend_is_overtime`) seluruh jam yang dihitung = overtime; hari libur nasional/cuti bersama dihitung seperti hari biasa. Jam kerja disimpan per aturan (`work_policies.work_start/work_end`) dan bisa diubah di Pengaturan.
+- **Rekap Perjalanan** dan Excel-nya hanya menampilkan jumlah, mulai, selesai, durasi, dan waktu tunggu (tanpa normal/lembur). Dashboard mengambil jam kerja hari ini/bulan ini dan overtime dari `attendance_summary` (tampil kalau salah satu menu Absensi tampil); absensi yang masih terbuka dihitung berjalan dengan `countedSeconds` di `lib/attendance.ts`. Waktu tunggu tetap dari perjalanan.
+- **Export Excel** dua jenis (`lib/report.ts`: `buildAttendanceReport`, `buildTripReport`); bagian bersama route ada di `lib/report-request.ts`. Sudah dicek dengan data palsu (openpyxl).
+- **Fitur app** (Pengaturan → Fitur app): `feature_settings` lewat RPC `set_feature_enabled` (dibuat sesi lain, 2026-12-16).
+- **Absensi** (`/[lang]/attendance`, menu `attendance`): view `attendance_log` per bulan. Dashboard menampilkan absensi hari ini di kartu driver dan 5 absensi terakhir (hanya kalau menu Absensi tampil). Data dari migrasi `20261216070000_attendance.sql` (dibuat sesi lain).
+- Aturan kerja hanya tampil di Pengaturan (konsumsi admin). Rekap dan Excel tidak menampilkan teks aturan; Excel tetap memakai aturan untuk warna akhir pekan dan lembur (keputusan Henry 2026-12-16).
+- **Dashboard**: kartu driver memakai status absensi hari ini (sedang bekerja / sudah pulang / belum absen, jam masuk-pulang, jam terhitung, overtime), dengan baris Perjalanan di bawahnya (mengantar dari `shift_overview` state open, menunggu dari `pickup_arrivals` tanpa shift dan belum batal, atau tidak bertugas) kalau menu Perjalanan tampil. Kalau kedua menu Absensi disembunyikan, kartu kembali ke status perjalanan. Lalu jam kerja hari ini, jam/lembur/tunggu bulan berjalan (`daily_summary`), jumlah perjalanan tidak lengkap bulan ini, 5 perjalanan terakhir.
+- `tsc`, `eslint`, dan `next build` bersih. Sudah dicek di `next start` lokal: redirect bahasa (cookie dan Accept-Language) serta redirect ke login saat belum masuk.
+
+Belum dikonfirmasi atau dikerjakan:
+- Pengaturan belum dicoba di browser dengan data asli: semua form sebagai admin, dan redirect ke Dashboard sebagai director.
+- Belum ada log khusus perubahan pengaturan (`work_policies` hanya menyimpan `created_by`).
+- Belum dikonfirmasi dengan data asli: Perjalanan, Rekap, dan Export Excel saat login sebagai director dan admin. Export Excel baru dicek dengan data palsu.
+- Migrasi `20261216100000_attendance_summary.sql` sudah dijalankan (2026-12-16). **Migrasi `20261216110000_attendance_count_from_work_start.sql` BELUM dijalankan**; sebelum itu, absen sebelum 07:00 masih ikut terhitung jam kerja.
+- Rekap Absensi, Export Absensi, Dashboard versi absensi, dan form jam kerja belum dicoba dengan data asli.
+- `daily_summary` (perjalanan) masih menghitung normal/lembur di DB, tapi panel tidak menampilkannya lagi.
+- Migrasi `20261216060000_menu_settings.sql` sudah dijalankan (2026-12-16). Sembunyikan/tampilkan menu belum dicoba di browser.
+- Migrasi `20261216050000_public_holidays.sql` sudah dijalankan (2026-12-16). Bagian Hari libur di Pengaturan dan Export Excel belum dicoba dengan data asli.
+- Hari libur baru dipakai untuk tampilan Excel. Belum memengaruhi hitungan lembur di `daily_summary`.
+- `exceljs` (disetujui Henry 2026-12-16) membawa 8 peringatan `npm audit` dari dependency turunan (unzipper, glob, uuid). Panel hanya menulis xlsx, tidak membaca file dari luar.
+- Dashboard belum dicek dengan data asli, terutama status "menunggu" dan "mengantar".
+- Folder ini belum git repo. Backup kode sebelum restrukturisasi ada di scratchpad sesi lama dan bisa hilang.
+- Belum ada test otomatis. Menambah test runner seperti vitest berarti dependency baru, jadi perlu approval.
+
+## 3. Hak akses (keputusan Henry)
+| Role | Panel |
+|---|---|
+| `admin` | Semua menu, termasuk Pengaturan |
+| `director` | Dashboard, Perjalanan, Rekap, **hanya lihat** (badge "View only"). Menu Pengaturan disembunyikan dan `/settings` di-redirect ke Dashboard (keputusan 2026-12-16) |
+| `driver` / nonaktif | Halaman "Akses ditolak" |
+
+Pembatasan wajib ditegakkan di **database** (RLS/RPC hanya admin yang boleh menulis), tidak cukup dengan menyembunyikan tombol. Di UI, sembunyikan kontrol ubah dengan `canEdit(user)`.
+
+## 4. Struktur & konvensi kode
+- `src/proxy.ts` → `lib/supabase/proxy.ts`: menambah awalan bahasa (cookie `chauffy_lang`, lalu `Accept-Language`, lalu `en`), me-refresh session, dan mengarahkan ke login. Path publik: `/login` dan `/no-access`.
+- `src/i18n/config.ts`: `locales`, `hasLocale`, `localePath`, `splitLocale`, `timeZone = "Asia/Jakarta"`.
+- `src/i18n/dictionary.ts`: `getDictionary`, `currentLocale` (memakai root param, server-only).
+- `src/i18n/dictionaries/{en,id,it}.ts`: `en` adalah sumber tipe `Dictionary`. **Semua teks UI masuk ke sini**, tidak boleh hard-code di komponen. Tambah key di tiga file sekaligus.
+- `next/root-params` **tidak bisa** dipakai di Server Action dan Route Handler. Kirim `lang` lewat hidden input (lihat `signOut`, `signIn`), atau ambil dari `ctx.params` (lihat `rekap/export/route.ts`).
+- `src/lib/auth.ts`: `requireStaff()` dipanggil di Server Component dalam `<Suspense>` dan me-redirect ke login atau no-access.
+- `src/lib/staff.ts`: `lookupStaff(supabase)` (dipakai juga di Route Handler) dan `canEdit()`.
+- `src/lib/month.ts` (param `?month=YYYY-MM`), `src/lib/format.ts` (jam dan durasi `H:MM`, zona Asia/Jakarta), `src/lib/summary.ts` (rekap per hari, total per driver, `rowFlags`), `src/lib/policy.ts` (aturan kerja per tanggal), `src/lib/report.ts` (workbook Excel).
+- `src/app/actions.ts`: `signOut(formData)`, `setLanguage(locale)`. `setLanguage` menyimpan cookie dan memanggil RPC `set_my_language`, supaya bahasa WA dan push ikut berubah.
+- Cache Components aktif. Baca waktu (`new Date()`) setelah `await io()`, dan taruh data runtime di dalam `<Suspense>`.
+- Navigasi antar halaman panel tidak memakai `<Suspense>` di `(panel)/layout.tsx` (layout tidak dirender ulang), jadi setiap segmen yang punya subhalaman butuh `loading.tsx` sendiri: sudah ada di `(panel)/` dan `(panel)/attendance/`. Folder menu baru dengan subhalaman wajib diberi `loading.tsx` juga.
+
+Aturan kerja:
+- Tulis kode **tanpa komentar**. Penjelasan masuk ke catatan, bukan ke kode.
+- Jangan menambah dependency tanpa approval Henry.
+- Hanya publishable key. **Jangan pernah** memakai service_role atau secret key di panel, dan jangan beri prefix `NEXT_PUBLIC_` pada secret.
+- Investigasi dulu, laporkan, ajukan rencana. Perubahan skema DB, RLS, business rule, dan arsitektur harus menunggu approval.
+- Definition of Done: `npx tsc --noEmit`, `npm run lint`, dan `npm run build` bersih. Laporkan apa adanya, termasuk yang belum diuji.
+
+## 5. Database (milik repo Flutter)
+- **Semua migrasi ada di `d:\databaru\flutter\chauffy\supabase\migrations\`**, jadi satu sumber skema. Migrasi baru untuk panel ditulis di folder itu dengan timestamp setelah `20261216030000`, berisi query lengkap termasuk RLS, lalu dijalankan Henry lewat SQL Editor.
+- Helper role: `private.current_app_role()` mengembalikan role user aktif, atau null.
+
+Yang bisa dipakai panel:
+| Objek | Isi | Akses |
+|---|---|---|
+| `profiles` | id, full_name, role, is_active, whatsapp_number, language | select: diri sendiri, atau semua untuk director/admin. Update role/is_active/WA: RPC `update_staff_profile` (admin) |
+| `work_policies` | effective_from, normal_daily_minutes, weekend_days, weekend_is_overtime, max_open_hours, work_start, work_end, note | select: user aktif. Tambah: RPC `add_work_policy`, hapus yang belum berlaku: `delete_work_policy` (admin) |
+| `shift_overview` (view, security_invoker) | id, driver_name, shift_date, start_at, end_at, state (open/closed/incomplete), duration_seconds, arrived_at, wait_seconds, flag offline, corrected_at | director/admin melihat semua |
+| `daily_summary(p_from date, p_to date)` | per driver per hari: shift/closed/open/incomplete/corrected/offline_count, worked/normal/overtime/waiting_seconds, is_weekend | maksimal 366 hari |
+| `correct_shift(p_shift_id, p_start_at, p_end_at, p_reason)` | koreksi shift, tercatat di audit log | **admin saja** |
+| `shift_audit_log` | old_row/new_row, actor, reason, waktu | select: admin saja |
+| `pickup_places` | name, lat, lng, radius_m (20–2000), is_active | select: user aktif. Insert/update/delete: admin, lewat RLS |
+| `pickup_arrivals`, `pickup_requests` | data Arrived dan request jemput | select sesuai role |
+| `set_my_language(p_language)` | mengubah bahasa profil sendiri | authenticated |
+| `menu_settings` | menu_key (dashboard/attendance/attendance_summary/shifts/rekap), is_visible, updated_by | select: user aktif. Ubah: RPC `set_menu_visible` (admin) |
+| `attendance_log` (view, security_invoker) | id, driver_id, driver_name, work_date, clock_in_at/out_at, flag offline, state (open/closed/incomplete), duration_seconds, is_today | director/admin melihat semua. Satu baris per driver per hari; `clock_out` ditolak setelah lewat tengah malam (`attendance_day_ended`); belum ada RPC koreksi absensi |
+| `attendance_summary(p_from, p_to)` | per absensi: worked/normal/overtime_seconds (overtime = setelah work_end WIB), work_start/work_end aturan hari itu | maksimal 366 hari, security invoker |
+| `feature_settings` | feature_key (arrival/attendance/pickup_request/trip_log), is_enabled | select: user aktif. Ubah: RPC `set_feature_enabled` (admin). Insert ke tabel fitur ditolak trigger kalau fitur dimatikan |
+| `public_holidays` | holiday_date (unik), name, kind (national/collective) | select: user aktif. Insert/update/delete: admin, lewat RLS |
+
+## 6. Langkah berikutnya (urutan disarankan)
+0. Jalankan migrasi `20261216110000_attendance_count_from_work_start.sql`, lalu cek Rekap Absensi, Export-nya, dan Dashboard dengan data asli.
+1. **Koreksi perjalanan** oleh admin lewat `correct_shift`, plus tampilan `shift_audit_log`.
+2. `git init`, lalu deploy ke Vercel (env: URL + publishable key; tambahkan URL Vercel di Supabase Auth → URL Configuration).

@@ -1,0 +1,381 @@
+import type { Metadata } from "next";
+import { io } from "next/cache";
+import Link from "next/link";
+import { AttendanceTable } from "@/components/attendance-table";
+import { EmptyState, PageHeader } from "@/components/page-header";
+import { localePath, type Locale } from "@/i18n/config";
+import { currentLocale, getDictionary } from "@/i18n/dictionary";
+import type { Dictionary } from "@/i18n/dictionaries/en";
+import {
+  countedSeconds,
+  countStart,
+  fetchAttendance,
+  fetchAttendanceDays,
+  type AttendanceDay,
+  type AttendanceRow,
+} from "@/lib/attendance";
+import { requireMenu } from "@/lib/menu-access";
+import { formatDay, formatDuration, formatMonth, formatTime } from "@/lib/format";
+import { currentDateValue, resolveMonth } from "@/lib/month";
+import { createClient } from "@/lib/supabase/server";
+import { fetchSummary } from "@/lib/summary";
+
+type TripRow = {
+  id: string;
+  driver_id: string;
+  driver_name: string;
+  shift_date: string;
+  start_at: string;
+  end_at: string | null;
+  state: "open" | "closed" | "incomplete";
+  duration_seconds: number | null;
+};
+
+type DriverRow = {
+  id: string;
+  full_name: string;
+};
+
+type ArrivalRow = {
+  driver_id: string;
+  arrived_at: string;
+  place_name: string | null;
+};
+
+type DriverStatus =
+  | { kind: "driving"; since: string }
+  | { kind: "waiting"; since: string; place: string | null }
+  | { kind: "off"; lastEnd: string | null };
+
+type Presence = "working" | "done" | "absent";
+
+const presenceStyle: Record<Presence, string> = {
+  working: "bg-sky-50 text-sky-700",
+  done: "bg-emerald-50 text-emerald-700",
+  absent: "bg-stone-100 text-stone-500",
+};
+
+const statusStyle: Record<DriverStatus["kind"], string> = {
+  driving: "bg-sky-50 text-sky-700",
+  waiting: "bg-amber-50 text-amber-700",
+  off: "bg-stone-100 text-stone-500",
+};
+
+const stateStyle: Record<TripRow["state"], string> = {
+  open: "bg-sky-50 text-sky-700",
+  closed: "bg-emerald-50 text-emerald-700",
+  incomplete: "bg-red-50 text-red-700",
+};
+
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: getDictionary(await currentLocale()).dashboard.title };
+}
+
+export default async function DashboardPage() {
+  const { visibility } = await requireMenu("dashboard");
+  const locale = await currentLocale();
+  const t = getDictionary(locale);
+  await io();
+  const now = new Date();
+  const today = currentDateValue(now);
+  const month = resolveMonth(undefined, now);
+
+  const showAttendance = visibility.attendance || visibility.attendance_summary;
+  const supabase = await createClient();
+  const [summary, trips, drivers, arrivals, incomplete, attendance, attendanceDays] = await Promise.all([
+    fetchSummary(supabase, { ...month, to: today }),
+    supabase
+      .from("shift_overview")
+      .select("id, driver_id, driver_name, shift_date, start_at, end_at, state, duration_seconds")
+      .order("start_at", { ascending: false })
+      .limit(20)
+      .returns<TripRow[]>(),
+    supabase
+      .from("profiles")
+      .select("id, full_name")
+      .eq("role", "driver")
+      .eq("is_active", true)
+      .order("full_name")
+      .returns<DriverRow[]>(),
+    supabase
+      .from("pickup_arrivals")
+      .select("driver_id, arrived_at, place_name")
+      .is("shift_id", null)
+      .is("cancelled_at", null)
+      .returns<ArrivalRow[]>(),
+    supabase
+      .from("shift_overview")
+      .select("id", { count: "exact", head: true })
+      .eq("state", "incomplete")
+      .gte("shift_date", month.from)
+      .lte("shift_date", today),
+    visibility.attendance ? fetchAttendance(supabase, { limit: 5 }) : Promise.resolve<AttendanceRow[]>([]),
+    showAttendance
+      ? fetchAttendanceDays(supabase, { from: month.from, to: today })
+      : Promise.resolve<AttendanceDay[]>([]),
+  ]);
+
+  if (trips.error) {
+    throw new Error(`shift_overview failed: ${trips.error.message}`);
+  }
+  if (drivers.error) {
+    throw new Error(`profiles failed: ${drivers.error.message}`);
+  }
+  if (arrivals.error) {
+    throw new Error(`pickup_arrivals failed: ${arrivals.error.message}`);
+  }
+  if (incomplete.error) {
+    throw new Error(`shift_overview count failed: ${incomplete.error.message}`);
+  }
+
+  const waitingMonth = summary.reduce((total, row) => total + row.waiting_seconds, 0);
+  const attendanceToday = attendanceDays.filter((day) => day.work_date === today);
+  const worked = (days: AttendanceDay[]) => days.reduce((total, day) => total + countedSeconds(day, now), 0);
+  const overtimeMonth = attendanceDays.reduce((total, day) => total + (day.overtime_seconds ?? 0), 0);
+
+  const statuses = drivers.data.map((driver) => ({
+    driver,
+    status: driverStatus(driver.id, trips.data, arrivals.data),
+    day: attendanceToday.find((row) => row.driver_id === driver.id),
+  }));
+  const showTrips = visibility.shifts || visibility.rekap;
+
+  const monthName = formatMonth(month.value, locale);
+  const incompleteCount = incomplete.count ?? 0;
+  const d = t.dashboard;
+
+  return (
+    <>
+      <PageHeader title={d.title} description={d.description} />
+      <div className="space-y-8">
+        <section>
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-stone-500">{d.now}</h2>
+          {statuses.length === 0 ? (
+            <EmptyState>{d.noDrivers}</EmptyState>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {statuses.map(({ driver, status, day }) => {
+                const presence = presenceOf(day);
+                const presenceText = showAttendance ? describePresence(day, now, locale, t) : null;
+                return (
+                  <div key={driver.id} className="rounded-2xl border border-stone-200 bg-white p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-semibold text-stone-900">{driver.full_name}</p>
+                      {showAttendance ? (
+                        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${presenceStyle[presence]}`}>
+                          {d[presence]}
+                        </span>
+                      ) : (
+                        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyle[status.kind]}`}>
+                          {d[status.kind]}
+                        </span>
+                      )}
+                    </div>
+                    {showAttendance ? (
+                      presenceText && <p className="mt-2 text-sm text-stone-600 tabular-nums">{presenceText}</p>
+                    ) : (
+                      <p className="mt-2 text-sm text-stone-600 tabular-nums">
+                        {describeStatus(status, now, today, locale, t)}
+                      </p>
+                    )}
+                    {showAttendance && showTrips && (
+                      <p className="mt-3 border-t border-stone-100 pt-3 text-sm text-stone-600 tabular-nums">
+                        <span className="mr-2 text-xs font-semibold uppercase tracking-wide text-stone-400">
+                          {d.trip}
+                        </span>
+                        {status.kind === "off"
+                          ? describeStatus(status, now, today, locale, t)
+                          : `${d[status.kind]} · ${describeStatus(status, now, today, locale, t)}`}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {showAttendance && (
+            <>
+              <Stat
+                label={d.workedToday}
+                value={formatDuration(worked(attendanceToday))}
+                note={d.presentToday.replace("{count}", String(attendanceToday.length))}
+              />
+              <Stat
+                label={d.workedMonth}
+                value={formatDuration(worked(attendanceDays))}
+                note={d.fromAttendance.replace("{month}", monthName)}
+              />
+              <Stat
+                label={d.overtimeMonth}
+                value={formatDuration(overtimeMonth)}
+                note={d.fromAttendance.replace("{month}", monthName)}
+              />
+            </>
+          )}
+          <Stat label={d.waitingMonth} value={formatDuration(waitingMonth)} note={monthName} />
+        </section>
+
+        <section
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-5 ${
+            incompleteCount > 0 ? "border-red-200 bg-red-50" : "border-stone-200 bg-white"
+          }`}
+        >
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">{d.attention}</p>
+            <p className={`mt-1 text-sm ${incompleteCount > 0 ? "font-semibold text-red-700" : "text-stone-600"}`}>
+              {incompleteCount > 0
+                ? d.incomplete.replace("{month}", monthName).replace("{count}", String(incompleteCount))
+                : d.allGood.replace("{month}", monthName)}
+            </p>
+          </div>
+          {incompleteCount > 0 && visibility.shifts && (
+            <Link
+              href={localePath(locale, "/shifts")}
+              className="rounded-lg bg-stone-900 px-3 py-2 text-sm font-semibold text-white hover:bg-stone-800"
+            >
+              {d.viewTrips}
+            </Link>
+          )}
+        </section>
+
+        {visibility.attendance && (
+          <section>
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">{d.recentAttendance}</h2>
+              <Link
+                href={localePath(locale, "/attendance")}
+                className="text-sm font-medium text-amber-700 hover:text-amber-600"
+              >
+                {d.viewAll}
+              </Link>
+            </div>
+            {attendance.length === 0 ? (
+              <EmptyState>{d.noAttendance}</EmptyState>
+            ) : (
+              <AttendanceTable rows={attendance} locale={locale} t={t} />
+            )}
+          </section>
+        )}
+
+        {/* <section>
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-stone-500">{d.recent}</h2>
+          {trips.data.length === 0 ? (
+            <EmptyState>{d.noRecent}</EmptyState>
+          ) : (
+            <RecentTrips rows={trips.data.slice(0, 5)} locale={locale} t={t} />
+          )}
+        </section> */}
+      </div>
+    </>
+  );
+}
+
+function driverStatus(driverId: string, trips: TripRow[], arrivals: ArrivalRow[]): DriverStatus {
+  const open = trips.find((trip) => trip.driver_id === driverId && trip.state === "open");
+  if (open) {
+    return { kind: "driving", since: open.start_at };
+  }
+  const arrival = arrivals.find((row) => row.driver_id === driverId);
+  if (arrival) {
+    return { kind: "waiting", since: arrival.arrived_at, place: arrival.place_name };
+  }
+  const last = trips.find((trip) => trip.driver_id === driverId && trip.end_at);
+  return { kind: "off", lastEnd: last?.end_at ?? null };
+}
+
+function moment(iso: string, today: string, locale: Locale): string {
+  const time = formatTime(iso, locale) ?? "";
+  const day = currentDateValue(new Date(iso));
+  return day === today ? time : `${formatDay(day, locale)} ${time}`;
+}
+
+function describeStatus(status: DriverStatus, now: Date, today: string, locale: Locale, t: Dictionary): string {
+  const d = t.dashboard;
+  if (status.kind === "off") {
+    return status.lastEnd ? d.lastTrip.replace("{time}", moment(status.lastEnd, today, locale)) : d.noTrips;
+  }
+  const elapsed = formatDuration((now.getTime() - new Date(status.since).getTime()) / 1000);
+  const since = `${d.since.replace("{time}", moment(status.since, today, locale))} (${elapsed})`;
+  if (status.kind === "waiting" && status.place) {
+    return `${d.at.replace("{place}", status.place)} · ${since}`;
+  }
+  return since;
+}
+
+function presenceOf(day: AttendanceDay | undefined): Presence {
+  if (!day) {
+    return "absent";
+  }
+  return day.clock_out_at ? "done" : "working";
+}
+
+function describePresence(day: AttendanceDay | undefined, now: Date, locale: Locale, t: Dictionary): string | null {
+  const d = t.dashboard;
+  if (!day) {
+    return null;
+  }
+  const parts = [d.clockedIn.replace("{time}", formatTime(day.clock_in_at, locale) ?? "")];
+  const start = countStart(day);
+  if (start.getTime() > new Date(day.clock_in_at).getTime()) {
+    parts.push(d.countedFrom.replace("{time}", formatTime(start.toISOString(), locale) ?? ""));
+  }
+  if (!day.clock_out_at) {
+    parts.push(d.workedSoFar.replace("{duration}", formatDuration(countedSeconds(day, now)) ?? ""));
+    return parts.join(" · ");
+  }
+  parts.push(d.clockedOut.replace("{time}", formatTime(day.clock_out_at, locale) ?? ""));
+  parts.push(d.workedDone.replace("{duration}", formatDuration(day.worked_seconds) ?? ""));
+  if (day.overtime_seconds) {
+    parts.push(d.overtimeShort.replace("{duration}", formatDuration(day.overtime_seconds) ?? ""));
+  }
+  return parts.join(" · ");
+}
+
+function Stat({ label, value, note }: { label: string; value: string | null; note: string }) {
+  return (
+    <div className="rounded-2xl border border-stone-200 bg-white p-5">
+      <p className="text-xs font-medium uppercase tracking-wide text-stone-500">{label}</p>
+      <p className="mt-2 text-3xl font-bold tabular-nums text-stone-900">{value}</p>
+      <p className="mt-1 text-xs text-stone-500">{note}</p>
+    </div>
+  );
+}
+
+function RecentTrips({ rows, locale, t }: { rows: TripRow[]; locale: Locale; t: Dictionary }) {
+  const dash = t.common.empty;
+  return (
+    <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
+      <table className="min-w-full text-sm">
+        <thead className="bg-stone-50 text-left text-xs font-semibold uppercase tracking-wide text-stone-500">
+          <tr>
+            <th className="px-4 py-3">{t.shifts.date}</th>
+            <th className="px-4 py-3">{t.shifts.driver}</th>
+            <th className="px-4 py-3">{t.shifts.start}</th>
+            <th className="px-4 py-3">{t.shifts.end}</th>
+            <th className="px-4 py-3 text-right">{t.shifts.duration}</th>
+            <th className="px-4 py-3">{t.shifts.status}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-stone-100">
+          {rows.map((row) => (
+            <tr key={row.id} className="tabular-nums">
+              <td className="whitespace-nowrap px-4 py-3">{formatDay(row.shift_date, locale)}</td>
+              <td className="whitespace-nowrap px-4 py-3">{row.driver_name}</td>
+              <td className="px-4 py-3">{formatTime(row.start_at, locale)}</td>
+              <td className="px-4 py-3">{formatTime(row.end_at, locale) ?? dash}</td>
+              <td className="px-4 py-3 text-right font-medium">{formatDuration(row.duration_seconds) ?? dash}</td>
+              <td className="px-4 py-3">
+                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${stateStyle[row.state]}`}>
+                  {t.shifts.states[row.state]}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
