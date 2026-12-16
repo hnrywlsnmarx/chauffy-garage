@@ -215,10 +215,10 @@ export default async function DashboardPage() {
               />
             </>
           )}
-          <Stat label={d.waitingMonth} value={formatDuration(waitingMonth)} note={monthName} />
+          {/* <Stat label={d.waitingMonth} value={formatDuration(waitingMonth)} note={monthName} /> */}
         </section>
 
-        <section
+        {/* <section
           className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-5 ${
             incompleteCount > 0 ? "border-red-200 bg-red-50" : "border-stone-200 bg-white"
           }`}
@@ -239,7 +239,7 @@ export default async function DashboardPage() {
               {d.viewTrips}
             </Link>
           )}
-        </section>
+        </section> */}
 
         {visibility.attendance && (
           <section>

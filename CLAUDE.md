@@ -61,7 +61,7 @@ Pembatasan wajib ditegakkan di **database** (RLS/RPC hanya admin yang boleh menu
 - `src/lib/month.ts` (param `?month=YYYY-MM`), `src/lib/format.ts` (jam dan durasi `H:MM`, zona Asia/Jakarta), `src/lib/summary.ts` (rekap per hari, total per driver, `rowFlags`), `src/lib/policy.ts` (aturan kerja per tanggal), `src/lib/report.ts` (workbook Excel).
 - `src/app/actions.ts`: `signOut(formData)`, `setLanguage(locale)`. `setLanguage` menyimpan cookie dan memanggil RPC `set_my_language`, supaya bahasa WA dan push ikut berubah.
 - Cache Components aktif. Baca waktu (`new Date()`) setelah `await io()`, dan taruh data runtime di dalam `<Suspense>`.
-- Navigasi antar halaman panel tidak memakai `<Suspense>` di `(panel)/layout.tsx` (layout tidak dirender ulang), jadi setiap segmen yang punya subhalaman butuh `loading.tsx` sendiri: sudah ada di `(panel)/` dan `(panel)/attendance/`. Folder menu baru dengan subhalaman wajib diberi `loading.tsx` juga.
+- Navigasi antar halaman panel tidak memakai `<Suspense>` di `(panel)/layout.tsx` (layout tidak dirender ulang), dan `loading.tsx` di `(panel)/` juga tidak menolong (validasi dev tetap error). Setiap folder halaman panel punya `loading.tsx` sendiri (dashboard, attendance, attendance/summary, shifts, rekap, settings). Halaman baru wajib diberi `loading.tsx` juga.
 
 Aturan kerja:
 - Tulis kode **tanpa komentar**. Penjelasan masuk ke catatan, bukan ke kode.
