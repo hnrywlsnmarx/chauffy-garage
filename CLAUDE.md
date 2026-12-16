@@ -38,7 +38,7 @@ Belum dikonfirmasi atau dikerjakan:
 - Hari libur baru dipakai untuk tampilan Excel. Belum memengaruhi hitungan lembur di `daily_summary`.
 - `exceljs` (disetujui Henry 2026-12-16) membawa 8 peringatan `npm audit` dari dependency turunan (unzipper, glob, uuid). Panel hanya menulis xlsx, tidak membaca file dari luar.
 - Dashboard belum dicek dengan data asli, terutama status "menunggu" dan "mengantar".
-- Folder ini belum git repo. Backup kode sebelum restrukturisasi ada di scratchpad sesi lama dan bisa hilang.
+- Repo git: `https://github.com/hnrywlsnmarx/chauffy-garage` (branch `master`, **publik**). Jangan commit `.env`/secret; `.gitignore` sudah mengecualikan `.env*` kecuali `.env.example`.
 - Belum ada test otomatis. Menambah test runner seperti vitest berarti dependency baru, jadi perlu approval.
 
 ## 3. Hak akses (keputusan Henry)
@@ -95,4 +95,4 @@ Yang bisa dipakai panel:
 ## 6. Langkah berikutnya (urutan disarankan)
 0. Jalankan migrasi `20261216110000_attendance_count_from_work_start.sql`, lalu cek Rekap Absensi, Export-nya, dan Dashboard dengan data asli.
 1. **Koreksi perjalanan** oleh admin lewat `correct_shift`, plus tampilan `shift_audit_log`.
-2. `git init`, lalu deploy ke Vercel (env: URL + publishable key; tambahkan URL Vercel di Supabase Auth → URL Configuration).
+2. Deploy ke Vercel (env: URL + publishable key; tambahkan URL Vercel di Supabase Auth → URL Configuration).
