@@ -4,7 +4,7 @@ import { AttendanceTable } from "@/components/attendance-table";
 import { MonthFilter } from "@/components/month-filter";
 import { EmptyState, PageHeader } from "@/components/page-header";
 import { currentLocale, getDictionary } from "@/i18n/dictionary";
-import { fetchAttendance } from "@/lib/attendance";
+import { fetchAttendanceDays, newestFirst } from "@/lib/attendance";
 import { requireMenu } from "@/lib/menu-access";
 import { resolveMonth } from "@/lib/month";
 import { createClient } from "@/lib/supabase/server";
@@ -19,7 +19,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/[lang
   const t = getDictionary(locale);
   await io();
   const month = resolveMonth((await searchParams).month, new Date());
-  const rows = await fetchAttendance(await createClient(), { from: month.from, to: month.to });
+  const rows = newestFirst(await fetchAttendanceDays(await createClient(), { from: month.from, to: month.to }));
 
   return (
     <>

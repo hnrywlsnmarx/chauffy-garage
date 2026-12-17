@@ -6,6 +6,7 @@ import { resolveLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionary";
 import { isAppFeature } from "@/lib/features";
 import { isPanelMenu } from "@/lib/menus";
+import { countFromDays, type CountFromDay } from "@/lib/count-from";
 import { canEdit, lookupStaff } from "@/lib/staff";
 import { createClient } from "@/lib/supabase/server";
 
@@ -27,13 +28,15 @@ export type PlaceValues = {
 };
 
 export type PolicyValues = {
-  effectiveFrom: string;
   normal: string;
   weekend: string[];
   weekendOvertime: boolean;
   maxOpen: string;
   workStart: string;
   workEnd: string;
+  lunch: string;
+  countFrom: Record<CountFromDay, string>;
+  overtimeDeductsLunch: boolean;
   note: string;
 };
 
@@ -49,6 +52,30 @@ export type HolidayValues = {
   kind: string;
 };
 
+export type ImportKind = "national" | "collective" | "working";
+
+export type HolidayImportItem = {
+  date: string;
+  name: string;
+  kind: ImportKind;
+  saved: boolean;
+};
+
+export type HolidayPreviewState = {
+  error: string | null;
+  year: string;
+  items: HolidayImportItem[] | null;
+  fetchedAt: number;
+};
+
+export type HolidayImportState = {
+  error: string | null;
+  result: { saved: number; removed: number } | null;
+};
+
+const holidaySource = "https://api-hari-libur.pages.dev/api";
+const importKinds: ImportKind[] = ["national", "collective", "working"];
+const countFromValues = ["work_start", "clock_in"];
 const roles = ["driver", "director", "admin"];
 const holidayKinds = ["national", "collective"];
 const coordinatePattern = /^\s*(-?\d{1,3}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/;
@@ -178,20 +205,21 @@ export async function savePolicy(
   const t = settingsText(formData);
   const e = t.policies.errors;
   const values: PolicyValues = {
-    effectiveFrom: String(formData.get("effective_from") ?? ""),
     normal: String(formData.get("normal") ?? ""),
     weekend: formData.getAll("weekend").map(String),
     weekendOvertime: formData.get("weekend_overtime") === "on",
     maxOpen: String(formData.get("max_open") ?? ""),
     workStart: String(formData.get("work_start") ?? ""),
     workEnd: String(formData.get("work_end") ?? ""),
+    lunch: String(formData.get("lunch") ?? ""),
+    countFrom: Object.fromEntries(
+      countFromDays.map((day) => [day, String(formData.get(`count_from_${day}`) ?? "")]),
+    ) as Record<CountFromDay, string>,
+    overtimeDeductsLunch: formData.get("overtime_deducts_lunch") === "on",
     note: String(formData.get("note") ?? ""),
   };
   const fail = (error: string): FormState<PolicyValues> => ({ error, values, ok: false });
 
-  if (!datePattern.test(values.effectiveFrom)) {
-    return fail(e.date);
-  }
   const normal = parseNormalMinutes(values.normal);
   if (normal === undefined) {
     return fail(e.normal);
@@ -210,6 +238,13 @@ export async function savePolicy(
   if (values.workEnd <= values.workStart) {
     return fail(e.workHours);
   }
+  const lunch = parseNormalMinutes(values.lunch);
+  if (lunch === undefined || lunch === null || lunch > 240) {
+    return fail(e.lunch);
+  }
+  if (countFromDays.some((day) => !countFromValues.includes(values.countFrom[day]))) {
+    return fail(t.errors.failed);
+  }
   const note = values.note.trim();
   if (note.length > 200) {
     return fail(e.note);
@@ -221,7 +256,6 @@ export async function savePolicy(
   }
 
   const { error } = await supabase.rpc("add_work_policy", {
-    p_effective_from: values.effectiveFrom,
     p_normal_daily_minutes: normal,
     p_weekend_days: weekend,
     p_weekend_is_overtime: values.weekendOvertime,
@@ -229,16 +263,40 @@ export async function savePolicy(
     p_note: note || null,
     p_work_start: values.workStart,
     p_work_end: values.workEnd,
+    p_lunch_minutes: lunch,
+    p_count_from_weekday: values.countFrom.weekday,
+    p_count_from_weekend: values.countFrom.weekend,
+    p_count_from_collective: values.countFrom.collective,
+    p_count_from_national: values.countFrom.national,
+    p_overtime_deducts_lunch: values.overtimeDeductsLunch,
   });
 
   if (error) {
     return fail(
-      rpcMessage(error, { effective_from_in_past: e.date, effective_from_taken: e.taken, note_too_long: e.note, work_end_before_start: e.workHours }, t),
+      rpcMessage(error, { note_too_long: e.note, work_end_before_start: e.workHours, lunch_out_of_range: e.lunch }, t),
     );
   }
 
   refresh();
   return { error: null, values: null, ok: true };
+}
+
+export async function activatePolicy(_prev: DeleteState, formData: FormData): Promise<DeleteState> {
+  const t = settingsText(formData);
+  const id = String(formData.get("id") ?? "");
+
+  const supabase = await adminClient();
+  if (!supabase || !id) {
+    return { error: t.errors.notAllowed };
+  }
+
+  const { error } = await supabase.rpc("activate_work_policy", { p_policy_id: id });
+  if (error) {
+    return { error: rpcMessage(error, {}, t) };
+  }
+
+  refresh();
+  return { error: null };
 }
 
 export async function deletePolicy(_prev: DeleteState, formData: FormData): Promise<DeleteState> {
@@ -371,6 +429,159 @@ export async function deleteHoliday(_prev: DeleteState, formData: FormData): Pro
 
   refresh();
   return { error: null };
+}
+
+function parseHolidaySource(source: unknown, year: string): { date: string; name: string; kind: ImportKind }[] | null {
+  if (!Array.isArray(source)) {
+    return null;
+  }
+  const byDate = new Map<string, { date: string; names: string[]; national: boolean }>();
+  for (const entry of source) {
+    if (!entry || typeof entry !== "object") {
+      return null;
+    }
+    const { date, name, is_national_holiday: national } = entry as Record<string, unknown>;
+    if (typeof date !== "string" || !datePattern.test(date) || typeof name !== "string" || typeof national !== "boolean") {
+      return null;
+    }
+    if (!date.startsWith(`${year}-`) || name.trim() === "") {
+      continue;
+    }
+    const item = byDate.get(date) ?? { date, names: [], national: false };
+    item.names.push(name.trim());
+    item.national ||= national;
+    byDate.set(date, item);
+  }
+  return [...byDate.values()]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((item) => ({
+      date: item.date,
+      name: [...new Set(item.names)].join(" / ").slice(0, 120),
+      kind: item.national ? "national" : "collective",
+    }));
+}
+
+export async function previewHolidays(
+  _prev: HolidayPreviewState,
+  formData: FormData,
+): Promise<HolidayPreviewState> {
+  const t = settingsText(formData);
+  const e = t.holidays.errors;
+  const year = String(formData.get("year") ?? "").trim();
+  const fail = (error: string): HolidayPreviewState => ({ error, year, items: null, fetchedAt: Date.now() });
+
+  if (!/^\d{4}$/.test(year) || Number(year) < 2000 || Number(year) > 2100) {
+    return fail(e.year);
+  }
+  const supabase = await adminClient();
+  if (!supabase) {
+    return fail(t.errors.notAllowed);
+  }
+
+  let fetched: ReturnType<typeof parseHolidaySource> = null;
+  try {
+    const response = await fetch(`${holidaySource}?year=${year}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.ok) {
+      fetched = parseHolidaySource(await response.json(), year);
+    }
+  } catch {
+    fetched = null;
+  }
+  if (!fetched) {
+    return fail(e.source);
+  }
+
+  const { data: saved, error } = await supabase
+    .from("public_holidays")
+    .select("holiday_date, name, kind")
+    .gte("holiday_date", `${year}-01-01`)
+    .lte("holiday_date", `${year}-12-31`)
+    .returns<{ holiday_date: string; name: string; kind: "national" | "collective" }[]>();
+  if (error) {
+    return fail(rpcMessage(error, {}, t));
+  }
+  const savedByDate = new Map(saved.map((row) => [row.holiday_date, row]));
+
+  return {
+    error: null,
+    year,
+    fetchedAt: Date.now(),
+    items: fetched.map((item) => {
+      const existing = savedByDate.get(item.date);
+      return existing
+        ? { date: item.date, name: existing.name, kind: existing.kind, saved: true }
+        : { ...item, saved: false };
+    }),
+  };
+}
+
+export async function saveImportedHolidays(
+  _prev: HolidayImportState,
+  formData: FormData,
+): Promise<HolidayImportState> {
+  const t = settingsText(formData);
+  const e = t.holidays.errors;
+  const dates = formData.getAll("date").map(String);
+  const names = formData.getAll("name").map((name) => String(name).trim());
+  const kinds = formData.getAll("kind").map(String);
+  const fail = (error: string): HolidayImportState => ({ error, result: null });
+
+  if (dates.length === 0 || dates.length > 100 || names.length !== dates.length || kinds.length !== dates.length) {
+    return fail(e.invalidImport);
+  }
+  if (new Set(dates).size !== dates.length) {
+    return fail(e.invalidImport);
+  }
+  for (let index = 0; index < dates.length; index += 1) {
+    if (
+      !datePattern.test(dates[index]) ||
+      names[index].length < 1 ||
+      names[index].length > 120 ||
+      !importKinds.includes(kinds[index] as ImportKind)
+    ) {
+      return fail(e.invalidImport);
+    }
+  }
+
+  const supabase = await adminClient();
+  if (!supabase) {
+    return fail(t.errors.notAllowed);
+  }
+
+  const keep = dates
+    .map((date, index) => ({ holiday_date: date, name: names[index], kind: kinds[index] }))
+    .filter((row) => row.kind !== "working");
+  const working = dates.filter((_, index) => kinds[index] === "working");
+
+  let saved = 0;
+  if (keep.length > 0) {
+    const { data, error } = await supabase
+      .from("public_holidays")
+      .upsert(keep, { onConflict: "holiday_date" })
+      .select("id");
+    if (error) {
+      return fail(rpcMessage(error, {}, t));
+    }
+    if (!data || data.length !== keep.length) {
+      return fail(t.errors.notAllowed);
+    }
+    saved = data.length;
+  }
+
+  let removed = 0;
+  if (working.length > 0) {
+    const { data, error } = await supabase.from("public_holidays").delete().in("holiday_date", working).select("id");
+    if (error) {
+      return fail(rpcMessage(error, {}, t));
+    }
+    removed = data?.length ?? 0;
+  }
+
+  refresh();
+  return { error: null, result: { saved, removed } };
 }
 
 export async function setMenuVisible(_prev: DeleteState, formData: FormData): Promise<DeleteState> {

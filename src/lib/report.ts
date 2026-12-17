@@ -2,10 +2,10 @@ import "server-only";
 import ExcelJS from "exceljs";
 import { timeZone, type Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/en";
-import type { AttendanceDay } from "@/lib/attendance";
+import { dayType, newestFirst, type AttendanceDay } from "@/lib/attendance";
 import { formatDate, formatMonth, formatTime, formatWeekday, isoWeekday } from "@/lib/format";
 import type { MonthRange } from "@/lib/month";
-import type { WorkPolicy } from "@/lib/policy";
+import { policyOn, type PolicyBook } from "@/lib/policy";
 import { rowFlags, type SummaryRow } from "@/lib/summary";
 
 export type ReportDriver = {
@@ -31,13 +31,17 @@ type BaseInput = {
   locale: Locale;
   t: Dictionary;
   drivers: ReportDriver[];
-  policies: WorkPolicy[];
+  policies: PolicyBook;
   holidays: Holiday[];
   generatedAt: Date;
 };
 
-export type AttendanceReportInput = BaseInput & {
+export type AttendanceReportInput = {
+  month: MonthRange;
+  locale: Locale;
+  t: Dictionary;
   days: AttendanceDay[];
+  generatedAt: Date;
 };
 
 export type TripReportInput = BaseInput & {
@@ -70,9 +74,9 @@ const color = {
   grid: "FFD9D9D9",
   muted: "FF6B7280",
   totals: "FFF2F2F2",
-  weekend: "FFFCE4D6",
+  weekend: "FFDDEBF7",
   national: "FFF4CCCC",
-  collective: "FFFCE5CD",
+  collective: "FFFFF2CC",
 };
 
 const thin: Partial<ExcelJS.Border> = { style: "thin", color: { argb: color.grid } };
@@ -105,10 +109,6 @@ function columnLetter(index: number): string {
 function monthDates(month: MonthRange): string[] {
   const last = Number(month.to.slice(8, 10));
   return Array.from({ length: last }, (_, index) => `${month.value}-${String(index + 1).padStart(2, "0")}`);
-}
-
-function policyOn(newestFirst: WorkPolicy[], date: string): WorkPolicy | undefined {
-  return newestFirst.find((policy) => policy.effective_from <= date);
 }
 
 function hours(seconds: number | null | undefined): number | null {
@@ -317,40 +317,115 @@ const dateColumns = (r: Dictionary["report"]): ColumnSpec[] => [
   { header: r.day, width: 13 },
 ];
 
-export async function buildAttendanceReport(input: AttendanceReportInput): Promise<ArrayBuffer> {
-  const { t } = input;
-  const r = t.report;
-  const byKey = new Map(input.days.map((day) => [`${day.driver_id}|${day.work_date}`, day]));
+function durationValue(seconds: number | null): number | null {
+  return seconds === null ? null : seconds / 86400;
+}
 
-  return buildWorkbook(input, {
-    title: r.title,
-    columns: [
-      ...dateColumns(r),
-      { header: r.clockIn, width: 9, numFmt: "hh:mm", center: true },
-      { header: r.clockOut, width: 9, numFmt: "hh:mm", center: true },
-      { header: r.workingHours, width: 13, numFmt: "0.00", center: true, total: true },
-      { header: r.overtime, width: 11, numFmt: "0.00", center: true, total: true },
-      { header: r.remarks, width: 40, wrap: true },
-    ],
-    rowFor: (driverId, date) => {
-      const day = byKey.get(`${driverId}|${date}`);
-      if (!day) {
-        return [null, null, null, null, null];
-      }
-      const remarks = [
-        day.state === "incomplete" ? t.attendance.states.incomplete : undefined,
-        day.state === "open" ? t.attendance.states.open : undefined,
-        day.is_offline ? t.attendance.offline : undefined,
-      ].filter(Boolean);
-      return [
-        localClock(day.clock_in_at).dayFraction,
-        day.clock_out_at ? localClock(day.clock_out_at).dayFraction : null,
-        hours(day.worked_seconds),
-        hours(day.overtime_seconds),
-        remarks.join(" · ") || null,
-      ];
+export async function buildAttendanceReport(input: AttendanceReportInput): Promise<ArrayBuffer> {
+  const { t, locale } = input;
+  const h = t.report.attendance;
+  const a = t.attendance;
+  const columns: ColumnSpec[] = [
+    { header: h.date, width: 12, numFmt: "d-mmm-yy" },
+    { header: h.day, width: 12 },
+    { header: h.driver, width: 24 },
+    { header: h.clockIn, width: 9, numFmt: "h:mm", center: true },
+    { header: h.clockOut, width: 9, numFmt: "h:mm", center: true },
+    { header: h.duration, width: 12, numFmt: "[h]:mm", center: true },
+    { header: h.lunch, width: 11, numFmt: "[h]:mm", center: true },
+    { header: h.worked, width: 10, numFmt: "[h]:mm", center: true },
+    // { header: h.workedDecimal, width: 11, numFmt: "0.00", center: true },
+    { header: h.standard, width: 11, numFmt: "[h]:mm", center: true },
+    { header: h.overtime, width: 11, numFmt: "[h]:mm", center: true },
+    { header: h.status, width: 30, wrap: true },
+  ];
+  const count = columns.length;
+
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Chauffy Garage";
+  workbook.created = input.generatedAt;
+  const sheet = workbook.addWorksheet(t.report.attendanceSheet, {
+    views: [{ state: "frozen", ySplit: 1 }],
+    pageSetup: {
+      paperSize: 9,
+      orientation: "landscape",
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      printTitlesRow: "1:1",
+      margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 },
     },
   });
+  sheet.columns = columns.map((column) => ({ width: column.width }));
+
+  const header = sheet.getRow(1);
+  header.values = columns.map((column) => column.header);
+  header.height = 32;
+  for (let index = 1; index <= count; index += 1) {
+    const cell = header.getCell(index);
+    cell.font = { bold: true };
+    cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    cell.border = grid;
+  }
+
+  const rows = newestFirst(input.days);
+  rows.forEach((day, index) => {
+    const row = sheet.getRow(index + 2);
+    const type = dayType(day);
+    const tone = type === "working" ? null : color[type];
+    const status = [
+      a.states[day.state],
+      day.is_offline ? a.offline : undefined,
+      day.holiday_name ?? (day.is_weekend ? a.weekend : undefined),
+    ].filter(Boolean);
+    row.values = [
+      new Date(`${day.work_date}T00:00:00Z`),
+      formatWeekday(isoWeekday(day.work_date), locale),
+      day.driver_name,
+      localClock(day.clock_in_at).dayFraction,
+      day.clock_out_at ? localClock(day.clock_out_at).dayFraction : null,
+      durationValue(day.attendance_seconds),
+      durationValue(day.lunch_seconds),
+      durationValue(day.worked_seconds),
+      // day.worked_seconds === null ? null : Math.round(day.worked_seconds / 36) / 100,
+      durationValue(day.standard_seconds),
+      durationValue(day.overtime_seconds),
+      status.join(" · "),
+    ];
+    for (let column = 1; column <= count; column += 1) {
+      const spec = columns[column - 1];
+      const cell = row.getCell(column);
+      cell.border = grid;
+      cell.alignment = { vertical: "middle", horizontal: spec.center ? "center" : "left", wrapText: spec.wrap };
+      if (spec.numFmt) {
+        cell.numFmt = spec.numFmt;
+      }
+      if (tone) {
+        cell.fill = fill(tone);
+      }
+    }
+  });
+
+  const legendRow = rows.length + 3;
+  sheet.getCell(`A${legendRow}`).value = t.report.legend;
+  sheet.getCell(`A${legendRow}`).font = { bold: true };
+  const legend: [number, string, string][] = [
+    [2, color.weekend, t.report.weekend],
+    [3, color.collective, t.report.collective],
+    [4, color.national, t.report.national],
+  ];
+  for (const [column, tone, label] of legend) {
+    const cell = sheet.getCell(legendRow, column);
+    cell.value = label;
+    cell.fill = fill(tone);
+    cell.border = grid;
+    cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+  }
+  sheet.getRow(legendRow).height = 30;
+
+  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: count } };
+
+  return (await workbook.xlsx.writeBuffer()) as ArrayBuffer;
 }
 
 export async function buildTripReport(input: TripReportInput): Promise<ArrayBuffer> {

@@ -39,6 +39,32 @@ export function formatDuration(seconds: number | null | undefined): string | nul
   return `${hours}:${String(minutes).padStart(2, "0")}`;
 }
 
+export function formatDecimalHours(seconds: number | null | undefined, locale: Locale): string | null {
+  if (seconds === null || seconds === undefined) {
+    return null;
+  }
+  return new Intl.NumberFormat(intlLocale[locale], { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
+    Math.max(0, seconds) / 3600,
+  );
+}
+
+export type DurationUnits = { hour: string; hours: string; minute: string; minutes: string };
+
+export function formatDurationWords(seconds: number, units: DurationUnits, locale: Locale): string {
+  const totalMinutes = Math.max(0, Math.floor(seconds / 60));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  const plural = new Intl.PluralRules(intlLocale[locale]);
+  const label = (count: number, one: string, other: string) =>
+    `${count} ${plural.select(count) === "one" ? one : other}`;
+  const minutePart = label(minutes, units.minute, units.minutes);
+  if (hours === 0) {
+    return minutePart;
+  }
+  const hourPart = label(hours, units.hour, units.hours);
+  return minutes === 0 ? hourPart : `${hourPart} ${minutePart}`;
+}
+
 export function formatDate(date: string, locale: Locale): string {
   return new Intl.DateTimeFormat(intlLocale[locale], {
     timeZone: "UTC",

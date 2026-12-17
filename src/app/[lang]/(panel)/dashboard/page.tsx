@@ -7,15 +7,15 @@ import { localePath, type Locale } from "@/i18n/config";
 import { currentLocale, getDictionary } from "@/i18n/dictionary";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import {
-  countedSeconds,
-  countStart,
-  fetchAttendance,
+  elapsedSeconds,
   fetchAttendanceDays,
+  newestFirst,
+  runningWorkedSeconds,
   type AttendanceDay,
-  type AttendanceRow,
 } from "@/lib/attendance";
 import { requireMenu } from "@/lib/menu-access";
-import { formatDay, formatDuration, formatMonth, formatTime } from "@/lib/format";
+import { fetchPolicyBook, policyOn, ruleForDay, type DayRule, type PolicyBook } from "@/lib/policy";
+import { formatDay, formatDuration, formatDurationWords, formatMonth, formatTime } from "@/lib/format";
 import { currentDateValue, resolveMonth } from "@/lib/month";
 import { createClient } from "@/lib/supabase/server";
 import { fetchSummary } from "@/lib/summary";
@@ -79,10 +79,11 @@ export default async function DashboardPage() {
   const now = new Date();
   const today = currentDateValue(now);
   const month = resolveMonth(undefined, now);
+  const recentFrom = new Date(Date.parse(`${today}T00:00:00Z`) - 31 * 86_400_000).toISOString().slice(0, 10);
 
   const showAttendance = visibility.attendance || visibility.attendance_summary;
   const supabase = await createClient();
-  const [summary, trips, drivers, arrivals, incomplete, attendance, attendanceDays] = await Promise.all([
+  const [summary, trips, drivers, arrivals, incomplete, recentDays, policies, holidayToday] = await Promise.all([
     fetchSummary(supabase, { ...month, to: today }),
     supabase
       .from("shift_overview")
@@ -109,10 +110,17 @@ export default async function DashboardPage() {
       .eq("state", "incomplete")
       .gte("shift_date", month.from)
       .lte("shift_date", today),
-    visibility.attendance ? fetchAttendance(supabase, { limit: 5 }) : Promise.resolve<AttendanceRow[]>([]),
     showAttendance
-      ? fetchAttendanceDays(supabase, { from: month.from, to: today })
+      ? fetchAttendanceDays(supabase, { from: recentFrom < month.from ? recentFrom : month.from, to: today })
       : Promise.resolve<AttendanceDay[]>([]),
+    showAttendance
+      ? fetchPolicyBook(supabase)
+      : Promise.resolve<PolicyBook>({ policies: [], activations: [] }),
+    supabase
+      .from("public_holidays")
+      .select("kind")
+      .eq("holiday_date", today)
+      .maybeSingle<{ kind: "national" | "collective" }>(),
   ]);
 
   if (trips.error) {
@@ -124,13 +132,18 @@ export default async function DashboardPage() {
   if (arrivals.error) {
     throw new Error(`pickup_arrivals failed: ${arrivals.error.message}`);
   }
+  if (holidayToday.error) {
+    throw new Error(`public_holidays failed: ${holidayToday.error.message}`);
+  }
   if (incomplete.error) {
     throw new Error(`shift_overview count failed: ${incomplete.error.message}`);
   }
 
   const waitingMonth = summary.reduce((total, row) => total + row.waiting_seconds, 0);
+  const attendanceDays = recentDays.filter((day) => day.work_date >= month.from);
+  const attendance = newestFirst(recentDays).slice(0, 5);
   const attendanceToday = attendanceDays.filter((day) => day.work_date === today);
-  const worked = (days: AttendanceDay[]) => days.reduce((total, day) => total + countedSeconds(day, now), 0);
+  const worked = (days: AttendanceDay[]) => days.reduce((total, day) => total + runningWorkedSeconds(day, now), 0);
   const overtimeMonth = attendanceDays.reduce((total, day) => total + (day.overtime_seconds ?? 0), 0);
 
   const statuses = drivers.data.map((driver) => ({
@@ -139,6 +152,7 @@ export default async function DashboardPage() {
     day: attendanceToday.find((row) => row.driver_id === driver.id),
   }));
   const showTrips = visibility.shifts || visibility.rekap;
+  const rule = ruleForDay(policyOn(policies, today), today, holidayToday.data?.kind ?? null);
 
   const monthName = formatMonth(month.value, locale);
   const incompleteCount = incomplete.count ?? 0;
@@ -178,6 +192,7 @@ export default async function DashboardPage() {
                         {describeStatus(status, now, today, locale, t)}
                       </p>
                     )}
+                    {showAttendance && <RuleBlock rule={rule} t={t} />}
                     {showAttendance && showTrips && (
                       <p className="mt-3 border-t border-stone-100 pt-3 text-sm text-stone-600 tabular-nums">
                         <span className="mr-2 text-xs font-semibold uppercase tracking-wide text-stone-400">
@@ -318,12 +333,11 @@ function describePresence(day: AttendanceDay | undefined, now: Date, locale: Loc
     return null;
   }
   const parts = [d.clockedIn.replace("{time}", formatTime(day.clock_in_at, locale) ?? "")];
-  const start = countStart(day);
-  if (start.getTime() > new Date(day.clock_in_at).getTime()) {
-    parts.push(d.countedFrom.replace("{time}", formatTime(start.toISOString(), locale) ?? ""));
+  if (new Date(day.count_start_at).getTime() > new Date(day.clock_in_at).getTime()) {
+    parts.push(d.countedFrom.replace("{time}", formatTime(day.count_start_at, locale) ?? ""));
   }
   if (!day.clock_out_at) {
-    parts.push(d.workedSoFar.replace("{duration}", formatDuration(countedSeconds(day, now)) ?? ""));
+    parts.push(d.workedSoFar.replace("{duration}", formatDurationWords(elapsedSeconds(day, now), t.common.units, locale)));
     return parts.join(" · ");
   }
   parts.push(d.clockedOut.replace("{time}", formatTime(day.clock_out_at, locale) ?? ""));
@@ -332,6 +346,38 @@ function describePresence(day: AttendanceDay | undefined, now: Date, locale: Loc
     parts.push(d.overtimeShort.replace("{duration}", formatDuration(day.overtime_seconds) ?? ""));
   }
   return parts.join(" · ");
+}
+
+function RuleBlock({ rule, t }: { rule: DayRule; t: Dictionary }) {
+  const p = t.settings.policies;
+  const formula = rule.fullOvertime
+    ? p.overtimeFormula[rule.deductsLunch ? "fullDeduct" : "fullNoDeduct"]
+    : p.overtimeFormula[rule.deductsLunch ? "deduct" : "noDeduct"];
+  const countFrom =
+    rule.countFrom === "work_start"
+      ? `${p.countFrom.options.work_start} (${rule.workStart})`
+      : p.countFrom.options.clock_in;
+  const rows: [string, string][] = [
+    [t.attendance.day, p.countFrom[rule.day]],
+    [p.workHours, `${rule.workStart}–${rule.workEnd}`],
+    [p.countFrom.title, countFrom],
+    [p.lunch, formatDuration(rule.lunchMinutes * 60) ?? ""],
+    [p.normalDaily, formatDuration(rule.standardMinutes * 60) ?? ""],
+  ];
+  return (
+    <div className="mt-3 border-t border-stone-100 pt-3 text-xs text-stone-600">
+      <p className="mb-1.5 font-semibold uppercase tracking-wide text-stone-400">{t.dashboard.rules}</p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 tabular-nums">
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-stone-500">{label}</dt>
+            <dd className="text-stone-800">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-1.5 text-stone-500">{formula}</p>
+    </div>
+  );
 }
 
 function Stat({ label, value, note }: { label: string; value: string | null; note: string }) {

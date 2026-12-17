@@ -8,7 +8,7 @@ import { it } from "@/i18n/dictionaries/it";
 import { fetchMenuVisibility } from "@/lib/menu-access";
 import type { PanelMenu } from "@/lib/menus";
 import { resolveMonth, type MonthRange } from "@/lib/month";
-import { fetchPolicies, type WorkPolicy } from "@/lib/policy";
+import { fetchPolicyBook, type PolicyBook } from "@/lib/policy";
 import type { Holiday, ReportDriver } from "@/lib/report";
 import { lookupStaff } from "@/lib/staff";
 import { createClient } from "@/lib/supabase/server";
@@ -21,7 +21,7 @@ export type ReportContext = {
   t: Dictionary;
   month: MonthRange;
   generatedAt: Date;
-  policies: WorkPolicy[];
+  policies: PolicyBook;
   holidays: Holiday[];
   activeDrivers: ReportDriver[];
 };
@@ -46,7 +46,7 @@ export async function reportContext(
   const month = resolveMonth(request.nextUrl.searchParams.get("month"), generatedAt);
 
   const [policies, drivers, holidays] = await Promise.all([
-    fetchPolicies(supabase, month.to),
+    fetchPolicyBook(supabase),
     supabase
       .from("profiles")
       .select("id, full_name")

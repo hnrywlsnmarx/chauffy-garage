@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { io } from "next/cache";
+import { AttendanceTable } from "@/components/attendance-table";
 import { MonthFilter } from "@/components/month-filter";
 import { EmptyState, PageHeader } from "@/components/page-header";
 import { localePath } from "@/i18n/config";
 import { currentLocale, getDictionary } from "@/i18n/dictionary";
-import { attendanceTotals, fetchAttendanceDays } from "@/lib/attendance";
-import { formatDay, formatDuration, formatMonth, formatTime } from "@/lib/format";
+import { attendanceTotals, fetchAttendanceDays, newestFirst } from "@/lib/attendance";
+import { formatDecimalHours, formatDuration, formatMonth } from "@/lib/format";
 import { requireMenu } from "@/lib/menu-access";
 import { resolveMonth } from "@/lib/month";
 import { createClient } from "@/lib/supabase/server";
@@ -23,7 +24,6 @@ export default async function AttendanceSummaryPage({ searchParams }: PageProps<
   const month = resolveMonth((await searchParams).month, new Date());
   const days = await fetchAttendanceDays(await createClient(), { from: month.from, to: month.to });
   const totals = attendanceTotals(days);
-  const dash = t.common.empty;
   const exportHref = `${localePath(locale, "/attendance/summary/export")}?month=${month.value}`;
 
   return (
@@ -60,6 +60,8 @@ export default async function AttendanceSummaryPage({ searchParams }: PageProps<
                     <dd className="text-right font-medium">{total.days_present}</dd>
                     <dt className="text-stone-500">{s.worked}</dt>
                     <dd className="text-right font-medium">{formatDuration(total.worked_seconds)}</dd>
+                    {/* <dt className="text-stone-500">{s.workedDecimal}</dt> */}
+                    {/* <dd className="text-right">{formatDecimalHours(total.worked_seconds, locale)}</dd> */}
                     <dt className="text-stone-500">{s.overtime}</dt>
                     <dd className="text-right">{formatDuration(total.overtime_seconds)}</dd>
                     <dt className="text-stone-500">{s.incompleteDays}</dt>
@@ -72,43 +74,7 @@ export default async function AttendanceSummaryPage({ searchParams }: PageProps<
             </div>
           </section>
 
-          <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
-            <table className="min-w-full text-sm">
-              <thead className="bg-stone-50 text-left text-xs font-semibold uppercase tracking-wide text-stone-500">
-                <tr>
-                  <th className="px-4 py-3">{s.date}</th>
-                  <th className="px-4 py-3">{s.driver}</th>
-                  <th className="px-4 py-3">{s.clockIn}</th>
-                  <th className="px-4 py-3">{s.clockOut}</th>
-                  <th className="px-4 py-3 text-right">{s.worked}</th>
-                  <th className="px-4 py-3 text-right">{s.normal}</th>
-                  <th className="px-4 py-3 text-right">{s.overtime}</th>
-                  <th className="px-4 py-3">{s.remarks}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100">
-                {days.map((day) => {
-                  const notes = [
-                    day.is_weekend ? s.weekend : undefined,
-                    day.state !== "closed" ? t.attendance.states[day.state] : undefined,
-                    day.is_offline ? t.attendance.offline : undefined,
-                  ].filter(Boolean);
-                  return (
-                    <tr key={day.attendance_id} className="tabular-nums">
-                      <td className="whitespace-nowrap px-4 py-3">{formatDay(day.work_date, locale)}</td>
-                      <td className="whitespace-nowrap px-4 py-3">{day.driver_name}</td>
-                      <td className="px-4 py-3">{formatTime(day.clock_in_at, locale)}</td>
-                      <td className="px-4 py-3">{formatTime(day.clock_out_at, locale) ?? dash}</td>
-                      <td className="px-4 py-3 text-right font-medium">{formatDuration(day.worked_seconds) ?? dash}</td>
-                      <td className="px-4 py-3 text-right">{formatDuration(day.normal_seconds) ?? dash}</td>
-                      <td className="px-4 py-3 text-right">{formatDuration(day.overtime_seconds) ?? dash}</td>
-                      <td className="px-4 py-3 text-xs text-stone-500">{notes.length ? notes.join(" · ") : dash}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <AttendanceTable rows={newestFirst(days)} locale={locale} t={t} />
         </div>
       )}
     </>

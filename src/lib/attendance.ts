@@ -1,61 +1,26 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type AttendanceRow = {
-  id: string;
-  driver_id: string;
-  driver_name: string;
-  work_date: string;
-  clock_in_at: string;
-  clock_in_is_offline: boolean;
-  clock_out_at: string | null;
-  clock_out_is_offline: boolean | null;
-  state: "open" | "closed" | "incomplete";
-  duration_seconds: number | null;
-  is_today: boolean;
-};
-
-const columns =
-  "id, driver_id, driver_name, work_date, clock_in_at, clock_in_is_offline, clock_out_at, clock_out_is_offline, state, duration_seconds, is_today";
-
-export async function fetchAttendance(
-  supabase: SupabaseClient,
-  options: { from?: string; to?: string; limit?: number },
-): Promise<AttendanceRow[]> {
-  let query = supabase
-    .from("attendance_log")
-    .select(columns)
-    .order("work_date", { ascending: false })
-    .order("clock_in_at", { ascending: false });
-  if (options.from) {
-    query = query.gte("work_date", options.from);
-  }
-  if (options.to) {
-    query = query.lte("work_date", options.to);
-  }
-  if (options.limit) {
-    query = query.limit(options.limit);
-  }
-  const { data, error } = await query.returns<AttendanceRow[]>();
-  if (error) {
-    throw new Error(`attendance_log failed: ${error.message}`);
-  }
-  return data;
-}
-
 export type AttendanceDay = {
   attendance_id: string;
   driver_id: string;
   driver_name: string;
   work_date: string;
   is_weekend: boolean;
+  holiday_name: string | null;
+  holiday_kind: "national" | "collective" | null;
+  is_full_overtime: boolean;
   clock_in_at: string;
   clock_out_at: string | null;
+  count_start_at: string;
   state: "open" | "closed" | "incomplete";
   is_offline: boolean;
   work_start: string;
   work_end: string;
+  attendance_seconds: number | null;
+  lunch_seconds: number;
   worked_seconds: number | null;
+  standard_seconds: number;
   normal_seconds: number | null;
   overtime_seconds: number | null;
 };
@@ -69,6 +34,15 @@ export type AttendanceTotal = {
   overtime_seconds: number;
 };
 
+const secondFields = [
+  "attendance_seconds",
+  "lunch_seconds",
+  "worked_seconds",
+  "standard_seconds",
+  "normal_seconds",
+  "overtime_seconds",
+] as const;
+
 export async function fetchAttendanceDays(
   supabase: SupabaseClient,
   range: { from: string; to: string },
@@ -77,13 +51,23 @@ export async function fetchAttendanceDays(
   if (error) {
     throw new Error(`attendance_summary failed: ${error.message}`);
   }
-  const toNumber = (value: unknown) => (value === null || value === undefined ? null : Number(value));
-  return ((data ?? []) as AttendanceDay[]).map((row) => ({
-    ...row,
-    worked_seconds: toNumber(row.worked_seconds),
-    normal_seconds: toNumber(row.normal_seconds),
-    overtime_seconds: toNumber(row.overtime_seconds),
-  }));
+  return ((data ?? []) as AttendanceDay[]).map((row) => {
+    const next = { ...row };
+    for (const field of secondFields) {
+      const value = row[field];
+      (next as Record<string, unknown>)[field] = value === null || value === undefined ? null : Number(value);
+    }
+    return next;
+  });
+}
+
+export function newestFirst(days: AttendanceDay[]): AttendanceDay[] {
+  return [...days].sort(
+    (a, b) =>
+      b.work_date.localeCompare(a.work_date) ||
+      a.driver_name.localeCompare(b.driver_name) ||
+      b.clock_in_at.localeCompare(a.clock_in_at),
+  );
 }
 
 export function attendanceTotals(days: AttendanceDay[]): AttendanceTotal[] {
@@ -106,19 +90,32 @@ export function attendanceTotals(days: AttendanceDay[]): AttendanceTotal[] {
   return [...totals.values()].sort((a, b) => a.driver_name.localeCompare(b.driver_name));
 }
 
-const jakartaOffset = "+07:00";
-
-export function countedSeconds(day: AttendanceDay, now: Date): number {
-  if (day.worked_seconds !== null) {
-    return day.worked_seconds;
+export function elapsedSeconds(day: AttendanceDay, now: Date): number {
+  if (day.attendance_seconds !== null) {
+    return day.attendance_seconds;
   }
   if (day.state !== "open") {
     return 0;
   }
-  return Math.max(0, Math.floor((now.getTime() - countStart(day).getTime()) / 1000));
+  return Math.max(0, Math.floor((now.getTime() - new Date(day.count_start_at).getTime()) / 1000));
 }
 
-export function countStart(day: AttendanceDay): Date {
-  const workStart = new Date(`${day.work_date}T${day.work_start.slice(0, 8)}${jakartaOffset}`).getTime();
-  return new Date(Math.max(new Date(day.clock_in_at).getTime(), workStart));
+export function runningWorkedSeconds(day: AttendanceDay, now: Date): number {
+  if (day.worked_seconds !== null) {
+    return day.worked_seconds;
+  }
+  const elapsed = elapsedSeconds(day, now);
+  return elapsed - Math.min(elapsed, day.lunch_seconds);
+}
+
+export type DayType = "working" | "weekend" | "collective" | "national";
+
+export function dayType(day: Pick<AttendanceDay, "holiday_kind" | "is_weekend">): DayType {
+  if (day.holiday_kind === "national") {
+    return "national";
+  }
+  if (day.holiday_kind === "collective") {
+    return "collective";
+  }
+  return day.is_weekend ? "weekend" : "working";
 }

@@ -4,7 +4,8 @@ import { useActionState } from "react";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { formatWeekday } from "@/lib/format";
-import { savePolicy, type FormState, type PolicyValues } from "./actions";
+import { countFromDays, type CountFrom, type CountFromDay } from "@/lib/count-from";
+import { activatePolicy, savePolicy, type DeleteState, type FormState, type PolicyValues } from "./actions";
 import { checkboxClass, FormFooter, hintClass, inputClass, labelClass } from "./form-ui";
 
 const initial: FormState<PolicyValues> = { error: null, values: null, ok: false };
@@ -14,13 +15,20 @@ const isoDays = [1, 2, 3, 4, 5, 6, 7];
 export function PolicyForm({
   locale,
   labels,
-  today,
   defaults,
 }: {
   locale: Locale;
   labels: Dictionary["settings"];
-  today: string;
-  defaults: { weekend: number[]; weekendOvertime: boolean; maxOpen: number; workStart: string; workEnd: string };
+  defaults: {
+    weekend: number[];
+    weekendOvertime: boolean;
+    maxOpen: number;
+    workStart: string;
+    workEnd: string;
+    lunch: string;
+    countFrom: Record<CountFromDay, CountFrom>;
+    overtimeDeductsLunch: boolean;
+  };
 }) {
   const [state, action, pending] = useActionState(savePolicy, initial);
   const values = state.values;
@@ -32,18 +40,7 @@ export function PolicyForm({
       <input type="hidden" name="lang" value={locale} />
       <p className="text-sm text-stone-500">{p.formHint}</p>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <label className={labelClass}>
-          <span className="block">{p.effectiveFrom}</span>
-          <input
-            name="effective_from"
-            type="date"
-            required
-            min={today}
-            defaultValue={values?.effectiveFrom ?? today}
-            className={`${inputClass} tabular-nums`}
-          />
-        </label>
+      <div className="grid gap-3 sm:grid-cols-2">
         <label className={labelClass}>
           <span className="block">{p.normalDaily}</span>
           <input
@@ -92,8 +89,53 @@ export function PolicyForm({
             className={`${inputClass} tabular-nums`}
           />
         </label>
-        <p className={`${hintClass} self-end pb-2`}>{p.workHoursHint}</p>
+        <label className={labelClass}>
+          <span className="block">{p.lunch}</span>
+          <input
+            name="lunch"
+            inputMode="numeric"
+            required
+            placeholder="1:00"
+            defaultValue={values?.lunch ?? defaults.lunch}
+            className={`${inputClass} tabular-nums`}
+          />
+          <span className={hintClass}>{p.lunchHint}</span>
+        </label>
       </div>
+      <p className={hintClass}>{p.workHoursHint}</p>
+
+      <div className="space-y-1">
+        <label className="flex items-center gap-2 text-sm text-stone-700">
+          <input
+            type="checkbox"
+            name="overtime_deducts_lunch"
+            defaultChecked={values ? values.overtimeDeductsLunch : defaults.overtimeDeductsLunch}
+            className={checkboxClass}
+          />
+          {p.overtimeDeductsLunch}
+        </label>
+        <span className={hintClass}>{p.overtimeDeductsLunchHint}</span>
+      </div>
+
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium text-stone-700">{p.countFrom.title}</legend>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {countFromDays.map((day) => (
+            <label key={day} className={labelClass}>
+              <span className="block">{p.countFrom[day]}</span>
+              <select
+                name={`count_from_${day}`}
+                defaultValue={values?.countFrom[day] ?? defaults.countFrom[day]}
+                className={inputClass}
+              >
+                <option value="work_start">{p.countFrom.options.work_start}</option>
+                <option value="clock_in">{p.countFrom.options.clock_in}</option>
+              </select>
+            </label>
+          ))}
+        </div>
+        <span className={hintClass}>{p.countFrom.hint}</span>
+      </fieldset>
 
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium text-stone-700">{p.weekendDays}</legend>
@@ -135,6 +177,62 @@ export function PolicyForm({
         error={state.error}
         ok={state.ok}
       />
+    </form>
+  );
+}
+
+const initialToggle: DeleteState = { error: null };
+
+export function PolicyToggleForm({
+  locale,
+  id,
+  active,
+  labels,
+}: {
+  locale: Locale;
+  id: string;
+  active: boolean;
+  labels: { active: string; inactive: string; confirm: string; saving: string };
+}) {
+  const [state, action, pending] = useActionState(activatePolicy, initialToggle);
+
+  return (
+    <form
+      action={action}
+      onSubmit={(event) => {
+        if (!window.confirm(labels.confirm)) {
+          event.preventDefault();
+        }
+      }}
+      className="space-y-1"
+    >
+      <input type="hidden" name="lang" value={locale} />
+      <input type="hidden" name="id" value={id} />
+      <button
+        type="submit"
+        role="switch"
+        aria-checked={active}
+        disabled={active || pending}
+        className="flex items-center gap-2 text-sm font-medium text-stone-700 disabled:cursor-default"
+      >
+        <span
+          className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
+            active ? "bg-emerald-600" : "bg-stone-300"
+          } ${pending ? "opacity-60" : ""}`}
+        >
+          <span
+            className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-all ${
+              active ? "left-[18px]" : "left-0.5"
+            }`}
+          />
+        </span>
+        {pending ? labels.saving : active ? labels.active : labels.inactive}
+      </button>
+      {state.error && (
+        <p role="alert" className="rounded-lg bg-red-50 px-2 py-1 text-xs text-red-700">
+          {state.error}
+        </p>
+      )}
     </form>
   );
 }

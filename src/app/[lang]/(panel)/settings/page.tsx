@@ -8,7 +8,8 @@ import type { Dictionary } from "@/i18n/dictionaries/en";
 import { requireStaff } from "@/lib/auth";
 import { formatCoordinates, formatDate, formatDuration, formatWeekday, isoWeekday } from "@/lib/format";
 import { currentDateValue } from "@/lib/month";
-import { fetchPolicies, type WorkPolicy } from "@/lib/policy";
+import { countFromDays } from "@/lib/count-from";
+import { activationOn, fetchPolicyBook, policyOn, type PolicyBook } from "@/lib/policy";
 import { appFeatures, type AppFeature } from "@/lib/features";
 import { homePath, menuVisibility, type MenuVisibility } from "@/lib/menu-access";
 import { groupLabelKey, menuGroup, navLabelKey, panelMenus, type PanelMenu } from "@/lib/menus";
@@ -17,10 +18,10 @@ import { createClient } from "@/lib/supabase/server";
 import { deleteHoliday, deletePlace, deletePolicy } from "./actions";
 import { ConfirmDeleteForm } from "./form-ui";
 import { FeatureToggleForm } from "./feature-editor";
-import { HolidayForm } from "./holiday-editor";
+import { HolidayForm, HolidayImport } from "./holiday-editor";
 import { MenuToggleForm } from "./menu-editor";
 import { PlaceForm, type PickupPlace } from "./place-editor";
-import { PolicyForm } from "./policy-editor";
+import { PolicyForm, PolicyToggleForm } from "./policy-editor";
 import { UserForm, type AppRole, type ProfileRow } from "./user-editor";
 
 type HolidayRow = {
@@ -57,7 +58,7 @@ export default async function SettingsPage() {
 
   const supabase = await createClient();
   const [policies, profiles, places, holidays, features] = await Promise.all([
-    fetchPolicies(supabase),
+    fetchPolicyBook(supabase),
     supabase
       .from("profiles")
       .select("id, full_name, role, is_active, whatsapp_number, language")
@@ -106,7 +107,7 @@ export default async function SettingsPage() {
     <>
       <PageHeader title={t.settings.title} description={t.settings.description} />
       <div className="space-y-10">
-        <PoliciesSection rows={policies} today={today} locale={locale} t={t} />
+        <PoliciesSection book={policies} today={today} locale={locale} t={t} />
         <UsersSection rows={users} selfId={user.id} locale={locale} t={t} />
         <HolidaysSection rows={holidays.data} today={today} locale={locale} t={t} />
         <PlacesSection rows={places.data} locale={locale} t={t} />
@@ -149,18 +150,23 @@ function AddPanel({ title, children }: { title: string; children: React.ReactNod
 }
 
 function PoliciesSection({
-  rows,
+  book,
   today,
   locale,
   t,
 }: {
-  rows: WorkPolicy[];
+  book: PolicyBook;
   today: string;
   locale: Locale;
   t: Dictionary;
 }) {
   const labels = t.settings.policies;
-  const current = rows.find((row) => row.effective_from <= today);
+  const current = policyOn(book, today);
+  const activeSince = activationOn(book, today)?.active_from;
+  const used = new Set(book.activations.map((activation) => activation.policy_id));
+  const rows = [...book.policies].sort(
+    (a, b) => Number(b.id === current?.id) - Number(a.id === current?.id) || b.created_at.localeCompare(a.created_at),
+  );
   const dash = t.common.empty;
 
   return (
@@ -172,9 +178,11 @@ function PoliciesSection({
           <table className="min-w-full text-sm">
             <thead className="bg-stone-50 text-left text-xs font-semibold uppercase tracking-wide text-stone-500">
               <tr>
-                <th className="px-4 py-3">{labels.effectiveFrom}</th>
+                <th className="px-4 py-3">{labels.status}</th>
                 <th className="px-4 py-3">{labels.workHours}</th>
                 <th className="px-4 py-3">{labels.normalDaily}</th>
+                <th className="px-4 py-3">{labels.lunch}</th>
+                <th className="px-4 py-3">{labels.countFrom.title}</th>
                 <th className="px-4 py-3">{labels.weekendDays}</th>
                 <th className="px-4 py-3">{labels.weekendIsOvertime}</th>
                 <th className="px-4 py-3">{labels.maxOpenHours}</th>
@@ -184,15 +192,26 @@ function PoliciesSection({
             </thead>
             <tbody className="divide-y divide-stone-100">
               {rows.map((row) => {
-                const upcoming = row.effective_from > today;
+                const active = row.id === current?.id;
                 return (
-                  <tr key={row.id} className="tabular-nums">
+                  <tr key={row.id} className={`tabular-nums ${active ? "bg-emerald-50/40" : ""}`}>
                     <td className="whitespace-nowrap px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span>{formatDate(row.effective_from, locale)}</span>
-                        {row.id === current?.id && <Badge tone="active">{labels.current}</Badge>}
-                        {upcoming && <Badge tone="upcoming">{labels.upcoming}</Badge>}
-                      </div>
+                      <PolicyToggleForm
+                        locale={locale}
+                        id={row.id}
+                        active={active}
+                        labels={{
+                          active: labels.active,
+                          inactive: labels.inactive,
+                          confirm: labels.confirmActivate,
+                          saving: t.settings.saving,
+                        }}
+                      />
+                      {active && activeSince && (
+                        <span className="mt-1 block text-xs text-stone-500">
+                          {labels.activeSince.replace("{date}", formatDate(activeSince, locale))}
+                        </span>
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
                       {row.work_start.slice(0, 5)}–{row.work_end.slice(0, 5)}
@@ -201,6 +220,22 @@ function PoliciesSection({
                       {row.normal_daily_minutes === null
                         ? labels.notCalculated
                         : formatDuration(row.normal_daily_minutes * 60)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="whitespace-nowrap">{formatDuration(row.lunch_minutes * 60)}</span>
+                      <span className="block whitespace-nowrap text-xs text-stone-500">
+                        {labels.overtimeFormula[row.overtime_deducts_lunch ? "deduct" : "noDeduct"]}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <ul className="space-y-0.5 text-xs">
+                        {countFromDays.map((day) => (
+                          <li key={day} className="whitespace-nowrap">
+                            <span className="text-stone-500">{labels.countFrom[day]}:</span>{" "}
+                            {labels.countFrom.options[row[`count_from_${day}`]]}
+                          </li>
+                        ))}
+                      </ul>
                     </td>
                     <td className="px-4 py-3">
                       {row.weekend_days.length === 0
@@ -213,7 +248,7 @@ function PoliciesSection({
                     </td>
                     <td className="px-4 py-3 text-stone-600">{row.note ?? dash}</td>
                     <td className="px-4 py-3 text-right">
-                      {upcoming && (
+                      {!used.has(row.id) && (
                         <ConfirmDeleteForm
                           action={deletePolicy}
                           locale={locale}
@@ -237,13 +272,20 @@ function PoliciesSection({
         <PolicyForm
           locale={locale}
           labels={t.settings}
-          today={today}
           defaults={{
             weekend: current?.weekend_days ?? [6, 7],
             weekendOvertime: current?.weekend_is_overtime ?? false,
             maxOpen: current?.max_open_hours ?? 24,
             workStart: current?.work_start.slice(0, 5) ?? "07:00",
             workEnd: current?.work_end.slice(0, 5) ?? "17:00",
+            lunch: formatDuration((current?.lunch_minutes ?? 60) * 60) ?? "1:00",
+            countFrom: {
+              weekday: current?.count_from_weekday ?? "work_start",
+              weekend: current?.count_from_weekend ?? "clock_in",
+              collective: current?.count_from_collective ?? "work_start",
+              national: current?.count_from_national ?? "clock_in",
+            },
+            overtimeDeductsLunch: current?.overtime_deducts_lunch ?? true,
           }}
         />
       </AddPanel>
@@ -347,6 +389,9 @@ function HolidaysSection({
           ))}
         </ul>
       )}
+      <AddPanel title={labels.import.title}>
+        <HolidayImport locale={locale} labels={t.settings} defaultYear={today.slice(0, 4)} />
+      </AddPanel>
       <AddPanel title={labels.add}>
         <HolidayForm locale={locale} labels={t.settings} />
       </AddPanel>
