@@ -288,10 +288,10 @@ export const it: Dictionary = {
       overtimeDeductsLunch: "Detrai la pausa pranzo prima di calcolare lo straordinario",
       overtimeDeductsLunchHint: "Attivo: straordinario = (presenza − pausa) − standard. Disattivo: straordinario = presenza − standard. Weekend e festività nazionali: straordinario = presenza − pausa (attivo) o presenza (disattivo).",
       overtimeFormula: {
-        deduct: "Str.: (presenza − pausa) − standard",
-        noDeduct: "Str.: presenza − standard",
-        fullDeduct: "Str.: presenza − pausa (tutte le ore)",
-        fullNoDeduct: "Str.: presenza (tutte le ore)",
+        deduct: "Calcolo Str.: (presenza − pausa) − standard",
+        noDeduct: "Calcolo Str.: presenza − standard",
+        fullDeduct: "Calcolo Str.: presenza − pausa (tutte le ore)",
+        fullNoDeduct: "Calcolo Str.: presenza (tutte le ore)",
       },
       errors: {
         normal: "Le ore standard devono essere H:MM, da 0:00 a 24:00.",

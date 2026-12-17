@@ -286,10 +286,10 @@ export const en = {
       overtimeDeductsLunch: "Deduct lunch before calculating overtime",
       overtimeDeductsLunchHint: "On: overtime = (attendance − lunch) − standard. Off: overtime = attendance − standard. Weekends and national holidays: overtime = attendance − lunch (on) or attendance (off).",
       overtimeFormula: {
-        deduct: "OT: (attendance − lunch) − standard",
-        noDeduct: "OT: attendance − standard",
-        fullDeduct: "OT: attendance − lunch (all hours)",
-        fullNoDeduct: "OT: attendance (all hours)",
+        deduct: "OT Calculation: (attendance − lunch) − standard",
+        noDeduct: "OT Calculation: attendance − standard",
+        fullDeduct: "OT Calculation: attendance − lunch (all hours)",
+        fullNoDeduct: "OT Calculation: attendance (all hours)",
       },
       errors: {
         normal: "Standard hours must be H:MM, from 0:00 to 24:00.",

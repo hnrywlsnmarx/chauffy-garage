@@ -288,10 +288,10 @@ export const id: Dictionary = {
       overtimeDeductsLunch: "Potong istirahat sebelum menghitung overtime",
       overtimeDeductsLunchHint: "Aktif: overtime = (durasi absen − istirahat) − jam standar. Mati: overtime = durasi absen − jam standar. Akhir pekan dan libur nasional: overtime = durasi − istirahat (aktif) atau durasi (mati).",
       overtimeFormula: {
-        deduct: "OT: (durasi − istirahat) − standar",
-        noDeduct: "OT: durasi − standar",
-        fullDeduct: "OT: durasi − istirahat (seluruh jam)",
-        fullNoDeduct: "OT: durasi (seluruh jam)",
+        deduct: "Perhitungan Lembur: (durasi − istirahat) − standar",
+        noDeduct: "Perhitungan Lembur: durasi − standar",
+        fullDeduct: "Perhitungan Lembur: durasi − istirahat (seluruh jam)",
+        fullNoDeduct: "Perhitungan Lembur: durasi (seluruh jam)",
       },
       errors: {
         normal: "Jam standar harus berformat J:MM, dari 0:00 sampai 24:00.",
