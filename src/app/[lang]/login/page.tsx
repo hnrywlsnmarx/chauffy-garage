@@ -54,6 +54,8 @@ async function LoginFormWithNext({
       labels={{
         email: t.login.email,
         password: t.login.password,
+        showPassword: t.login.showPassword,
+        hidePassword: t.login.hidePassword,
         submit: t.login.submit,
         submitting: t.login.submitting,
       }}

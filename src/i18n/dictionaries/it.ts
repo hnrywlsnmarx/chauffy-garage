@@ -46,6 +46,8 @@ export const it: Dictionary = {
     subtitle: "Per il direttore e l'amministratore. Gli autisti usano l'app Chauffy.",
     email: "Email",
     password: "Password",
+    showPassword: "Mostra password",
+    hidePassword: "Nascondi password",
     submit: "Accedi",
     submitting: "Accesso…",
     missing: "Email e password sono obbligatorie.",

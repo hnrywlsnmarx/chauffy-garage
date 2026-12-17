@@ -44,6 +44,8 @@ export const en = {
     subtitle: "For the director and admin. Drivers use the Chauffy app.",
     email: "Email",
     password: "Password",
+    showPassword: "Show password",
+    hidePassword: "Hide password",
     submit: "Sign in",
     submitting: "Signing in…",
     missing: "Email and password are required.",

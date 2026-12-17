@@ -46,6 +46,8 @@ export const id: Dictionary = {
     subtitle: "Untuk direktur dan admin. Driver memakai app Chauffy.",
     email: "Email",
     password: "Kata sandi",
+    showPassword: "Tampilkan kata sandi",
+    hidePassword: "Sembunyikan kata sandi",
     submit: "Masuk",
     submitting: "Masuk…",
     missing: "Email dan kata sandi wajib diisi.",
