@@ -5,6 +5,7 @@ import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import { hasLocale, locales } from "@/i18n/config";
 import { currentLocale, getDictionary } from "@/i18n/dictionary";
+import { themeScript } from "@/lib/theme";
 import "../globals.css";
 
 export async function generateStaticParams() {
@@ -32,8 +33,12 @@ export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
     <html
       lang={value}
       className={`${GeistSans.variable} ${GeistMono.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
-      <body className="flex min-h-full flex-col bg-stone-50 text-stone-900">
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
+      <body className="flex min-h-full flex-col bg-slate-50 text-slate-900">
         {children}
       </body>
     </html>

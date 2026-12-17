@@ -66,9 +66,9 @@ export default async function ShiftsPage({ searchParams }: PageProps<"/[lang]/sh
       {data.length === 0 ? (
         <EmptyState>{t.shifts.none}</EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
           <table className="min-w-full text-sm">
-            <thead className="bg-stone-50 text-left text-xs font-semibold uppercase tracking-wide text-stone-500">
+            <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-4 py-3">{t.shifts.date}</th>
                 <th className="px-4 py-3">{t.shifts.driver}</th>
@@ -80,7 +80,7 @@ export default async function ShiftsPage({ searchParams }: PageProps<"/[lang]/sh
                 <th className="px-4 py-3">{t.shifts.status}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-100">
+            <tbody className="divide-y divide-slate-100">
               {data.map((row) => (
                 <tr key={row.id} className="tabular-nums">
                   <td className="whitespace-nowrap px-4 py-3">{formatDay(row.shift_date, locale)}</td>

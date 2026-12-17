@@ -35,7 +35,7 @@ export const menuVisibility = cache(async (): Promise<MenuVisibility> => {
 });
 
 export function navKeys(visibility: MenuVisibility, user: StaffUser): NavKey[] {
-  const keys: NavKey[] = panelMenus.filter((menu) => visibility[menu]);
+  const keys: NavKey[] = [...panelMenus.filter((menu) => visibility[menu]), "leave"];
   return canEdit(user) ? [...keys, "settings"] : keys;
 }
 

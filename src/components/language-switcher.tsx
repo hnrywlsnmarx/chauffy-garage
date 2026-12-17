@@ -14,7 +14,7 @@ export function LanguageSwitcher({
   current: Locale;
   label: string;
   names: Record<Locale, string>;
-  tone?: "light" | "dark";
+  tone?: "light" | "nav";
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -31,11 +31,12 @@ export function LanguageSwitcher({
     });
   }
 
-  const idle = tone === "dark" ? "text-stone-400 hover:bg-stone-800 hover:text-white" : "text-stone-500 hover:bg-stone-200 hover:text-stone-900";
-  const active = tone === "dark" ? "bg-stone-800 text-white" : "bg-white text-stone-900 shadow-sm";
+  const nav = tone === "nav";
+  const idle = nav ? "text-nav-muted hover:bg-nav-hover hover:text-nav-fg" : "text-slate-500 hover:bg-slate-200 hover:text-slate-900";
+  const active = nav ? "bg-nav-active text-nav-fg" : "bg-white text-slate-900 shadow-sm";
 
   return (
-    <div role="group" aria-label={label} className="flex gap-1" aria-busy={pending}>
+    <div role="group" aria-label={label} className={`flex gap-1 ${nav ? "md:collapsed:flex-col" : ""}`} aria-busy={pending}>
       {locales.map((locale) => (
         <button
           key={locale}
@@ -45,10 +46,10 @@ export function LanguageSwitcher({
           disabled={pending}
           onClick={() => choose(locale)}
           data-testid={`language-${locale}`}
-          className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold uppercase transition disabled:opacity-60 ${locale === current ? active : idle}`}
+          className={`flex items-center justify-center gap-1 rounded-md px-2 py-1 text-xs font-semibold uppercase transition disabled:opacity-60 ${locale === current ? active : idle}`}
         >
           <span aria-hidden="true">{localeFlag[locale]}</span>
-          {locale}
+          <span className={nav ? "md:collapsed:sr-only" : undefined}>{locale}</span>
         </button>
       ))}
     </div>

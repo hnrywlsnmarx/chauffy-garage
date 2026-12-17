@@ -4,9 +4,9 @@ export const panelMenus = ["dashboard", "attendance", "attendance_summary", "shi
 
 export type PanelMenu = (typeof panelMenus)[number];
 
-export type NavKey = PanelMenu | "settings";
+export type NavKey = PanelMenu | "leave" | "settings";
 
-export type NavGroupKey = "attendance" | "trips";
+export type NavGroupKey = "attendance" | "trips" | "leave";
 
 export type NavEntry = { kind: "item"; key: NavKey } | { kind: "group"; key: NavGroupKey; items: NavKey[] };
 
@@ -14,6 +14,7 @@ export const navTree: NavEntry[] = [
   { kind: "item", key: "dashboard" },
   { kind: "group", key: "attendance", items: ["attendance", "attendance_summary"] },
   { kind: "group", key: "trips", items: ["shifts", "rekap"] },
+  { kind: "group", key: "leave", items: ["leave"] },
   { kind: "item", key: "settings" },
 ];
 
@@ -23,6 +24,7 @@ export const menuHref: Record<NavKey, string> = {
   attendance_summary: "/attendance/summary",
   shifts: "/shifts",
   rekap: "/rekap",
+  leave: "/leave",
   settings: "/settings",
 };
 
@@ -32,12 +34,14 @@ export const navLabelKey: Record<NavKey, keyof Dictionary["nav"]> = {
   attendance_summary: "attendanceSummary",
   shifts: "driverTrips",
   rekap: "tripSummary",
+  leave: "leaveRequests",
   settings: "settings",
 };
 
 export const groupLabelKey: Record<NavGroupKey, keyof Dictionary["nav"]> = {
   attendance: "attendance",
   trips: "trips",
+  leave: "leave",
 };
 
 export const menuGroup: Partial<Record<NavKey, NavGroupKey>> = {

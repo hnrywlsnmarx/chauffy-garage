@@ -23,6 +23,8 @@ import { MenuToggleForm } from "./menu-editor";
 import { PlaceForm, type PickupPlace } from "./place-editor";
 import { PolicyForm, PolicyToggleForm } from "./policy-editor";
 import { UserForm, type AppRole, type ProfileRow } from "./user-editor";
+import { LeaveRequirementSwitch, LeaveTypeForm, type LeaveType } from "./leave-type-editor";
+import { describeOffset } from "@/lib/leave-offset";
 
 type HolidayRow = {
   id: string;
@@ -35,7 +37,7 @@ const roleOrder: Record<AppRole, number> = { admin: 0, director: 1, driver: 2 };
 
 const badge = {
   active: "bg-emerald-50 text-emerald-700",
-  inactive: "bg-stone-100 text-stone-500",
+  inactive: "bg-slate-100 text-slate-500",
   upcoming: "bg-sky-50 text-sky-700",
   national: "bg-red-50 text-red-700",
   collective: "bg-orange-50 text-orange-700",
@@ -57,7 +59,7 @@ export default async function SettingsPage() {
   const today = currentDateValue(new Date());
 
   const supabase = await createClient();
-  const [policies, profiles, places, holidays, features] = await Promise.all([
+  const [policies, profiles, places, holidays, features, leaveTypes] = await Promise.all([
     fetchPolicyBook(supabase),
     supabase
       .from("profiles")
@@ -78,6 +80,12 @@ export default async function SettingsPage() {
       .from("feature_settings")
       .select("feature_key, is_enabled")
       .returns<{ feature_key: string; is_enabled: boolean }[]>(),
+    supabase
+      .from("leave_types")
+      .select("id, code, name_en, name_id, name_it, earliest_start_offset_days, sort_order, is_active, reason_required, attachment_required, created_at, updated_at")
+      .order("sort_order")
+      .order("created_at")
+      .returns<LeaveType[]>(),
   ]);
 
   if (profiles.error) {
@@ -91,6 +99,9 @@ export default async function SettingsPage() {
   }
   if (features.error) {
     throw new Error(`feature_settings failed: ${features.error.message}`);
+  }
+  if (leaveTypes.error) {
+    throw new Error(`leave_types failed: ${leaveTypes.error.message}`);
   }
   const enabledFeatures = Object.fromEntries(
     appFeatures.map((feature) => [
@@ -110,6 +121,7 @@ export default async function SettingsPage() {
         <PoliciesSection book={policies} today={today} locale={locale} t={t} />
         <UsersSection rows={users} selfId={user.id} locale={locale} t={t} />
         <HolidaysSection rows={holidays.data} today={today} locale={locale} t={t} />
+        <LeaveTypesSection rows={leaveTypes.data} today={today} locale={locale} t={t} />
         <PlacesSection rows={places.data} locale={locale} t={t} />
         <MenusSection visibility={visibility} locale={locale} t={t} />
         <FeaturesSection enabled={enabledFeatures} locale={locale} t={t} />
@@ -129,8 +141,8 @@ function Section({
 }) {
   return (
     <section>
-      <h2 className="text-lg font-semibold text-stone-900">{title}</h2>
-      <p className="mb-4 mt-1 text-sm text-stone-500">{description}</p>
+      <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
+      <p className="mb-4 mt-1 text-sm text-slate-500">{description}</p>
       {children}
     </section>
   );
@@ -142,8 +154,8 @@ function Badge({ tone, children }: { tone: keyof typeof badge; children: React.R
 
 function AddPanel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="mt-4 rounded-2xl border border-stone-200 bg-white p-4">
-      <h3 className="mb-3 text-sm font-semibold text-stone-900">{title}</h3>
+    <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4">
+      <h3 className="mb-3 text-sm font-semibold text-slate-900">{title}</h3>
       {children}
     </div>
   );
@@ -174,9 +186,9 @@ function PoliciesSection({
       {rows.length === 0 ? (
         <EmptyState>{labels.none}</EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
+        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
           <table className="min-w-full text-sm">
-            <thead className="bg-stone-50 text-left text-xs font-semibold uppercase tracking-wide text-stone-500">
+            <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-4 py-3">{labels.status}</th>
                 <th className="px-4 py-3">{labels.workHours}</th>
@@ -190,7 +202,7 @@ function PoliciesSection({
                 <th className="px-4 py-3" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-100">
+            <tbody className="divide-y divide-slate-100">
               {rows.map((row) => {
                 const active = row.id === current?.id;
                 return (
@@ -208,7 +220,7 @@ function PoliciesSection({
                         }}
                       />
                       {active && activeSince && (
-                        <span className="mt-1 block text-xs text-stone-500">
+                        <span className="mt-1 block text-xs text-slate-500">
                           {labels.activeSince.replace("{date}", formatDate(activeSince, locale))}
                         </span>
                       )}
@@ -223,7 +235,7 @@ function PoliciesSection({
                     </td>
                     <td className="px-4 py-3">
                       <span className="whitespace-nowrap">{formatDuration(row.lunch_minutes * 60)}</span>
-                      <span className="block whitespace-nowrap text-xs text-stone-500">
+                      <span className="block whitespace-nowrap text-xs text-slate-500">
                         {labels.overtimeFormula[row.overtime_deducts_lunch ? "deduct" : "noDeduct"]}
                       </span>
                     </td>
@@ -231,7 +243,7 @@ function PoliciesSection({
                       <ul className="space-y-0.5 text-xs">
                         {countFromDays.map((day) => (
                           <li key={day} className="whitespace-nowrap">
-                            <span className="text-stone-500">{labels.countFrom[day]}:</span>{" "}
+                            <span className="text-slate-500">{labels.countFrom[day]}:</span>{" "}
                             {labels.countFrom.options[row[`count_from_${day}`]]}
                           </li>
                         ))}
@@ -246,7 +258,7 @@ function PoliciesSection({
                     <td className="whitespace-nowrap px-4 py-3">
                       {row.max_open_hours} {labels.hoursUnit}
                     </td>
-                    <td className="px-4 py-3 text-stone-600">{row.note ?? dash}</td>
+                    <td className="px-4 py-3 text-slate-600">{row.note ?? dash}</td>
                     <td className="px-4 py-3 text-right">
                       {!used.has(row.id) && (
                         <ConfirmDeleteForm
@@ -312,28 +324,28 @@ function UsersSection({
       {rows.length === 0 ? (
         <EmptyState>{labels.none}</EmptyState>
       ) : (
-        <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white">
+        <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
           {rows.map((row) => (
             <li key={row.id} className="p-4">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="font-medium text-stone-900">
+                <p className="font-medium text-slate-900">
                   {row.full_name || dash}
-                  {row.id === selfId && <span className="font-normal text-stone-500"> ({labels.you})</span>}
+                  {row.id === selfId && <span className="font-normal text-slate-500"> ({labels.you})</span>}
                 </p>
-                <span className="text-sm text-stone-600">{t.roles[row.role]}</span>
+                <span className="text-sm text-slate-600">{t.roles[row.role]}</span>
                 <Badge tone={row.is_active ? "active" : "inactive"}>
                   {row.is_active ? labels.active : labels.inactive}
                 </Badge>
               </div>
-              <p className="mt-1 text-xs text-stone-500 tabular-nums">
+              <p className="mt-1 text-xs text-slate-500 tabular-nums">
                 {labels.whatsapp}: {row.whatsapp_number ? `+${row.whatsapp_number}` : dash} · {labels.language}:{" "}
                 {hasLocale(row.language) ? t.language.names[row.language] : row.language}
               </p>
               <details className="mt-3">
-                <summary className="cursor-pointer text-sm font-medium text-amber-700 hover:text-amber-600">
+                <summary className="cursor-pointer text-sm font-medium text-link hover:text-link-hover">
                   {t.settings.edit}
                 </summary>
-                <div className="mt-3 rounded-xl bg-stone-50 p-4">
+                <div className="mt-3 rounded-xl bg-slate-50 p-4">
                   <UserForm
                     locale={locale}
                     labels={t.settings}
@@ -369,14 +381,14 @@ function HolidaysSection({
       {rows.length === 0 ? (
         <EmptyState>{labels.none}</EmptyState>
       ) : (
-        <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white">
+        <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
           {rows.map((row) => (
             <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div className={`flex flex-wrap items-center gap-3 ${row.holiday_date < today ? "opacity-60" : ""}`}>
-                <span className="w-40 text-sm tabular-nums text-stone-600">
+                <span className="w-40 text-sm tabular-nums text-slate-600">
                   {formatWeekday(isoWeekday(row.holiday_date), locale)}, {formatDate(row.holiday_date, locale)}
                 </span>
-                <span className="text-sm font-medium text-stone-900">{row.name}</span>
+                <span className="text-sm font-medium text-slate-900">{row.name}</span>
                 <Badge tone={row.kind}>{labels.kinds[row.kind]}</Badge>
               </div>
               <ConfirmDeleteForm
@@ -409,11 +421,11 @@ function MenusSection({ visibility, locale, t }: { visibility: MenuVisibility; l
 
   return (
     <Section title={labels.title} description={labels.description}>
-      <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white">
+      <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
         {panelMenus.map((menu) => (
           <li key={menu} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="flex items-center gap-3">
-              <span className="text-sm font-medium text-stone-900">{name(menu)}</span>
+              <span className="text-sm font-medium text-slate-900">{name(menu)}</span>
               <Badge tone={visibility[menu] ? "active" : "inactive"}>
                 {visibility[menu] ? labels.shown : labels.hidden}
               </Badge>
@@ -427,9 +439,9 @@ function MenusSection({ visibility, locale, t }: { visibility: MenuVisibility; l
           </li>
         ))}
         <li className="flex items-center gap-3 px-4 py-3">
-          <span className="text-sm font-medium text-stone-900">{t.nav.settings}</span>
+          <span className="text-sm font-medium text-slate-900">{t.nav.settings}</span>
           <Badge tone="active">{labels.shown}</Badge>
-          <span className="text-xs text-stone-500">{labels.settingsNote}</span>
+          <span className="text-xs text-slate-500">{labels.settingsNote}</span>
         </li>
       </ul>
     </Section>
@@ -449,17 +461,17 @@ function FeaturesSection({
 
   return (
     <Section title={labels.title} description={labels.description}>
-      <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white">
+      <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
         {appFeatures.map((feature) => (
           <li key={feature} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div>
               <div className="flex items-center gap-3">
-                <span className="text-sm font-medium text-stone-900">{labels.names[feature]}</span>
+                <span className="text-sm font-medium text-slate-900">{labels.names[feature]}</span>
                 <Badge tone={enabled[feature] ? "active" : "inactive"}>
                   {enabled[feature] ? labels.shown : labels.hidden}
                 </Badge>
               </div>
-              <p className="mt-1 text-xs text-stone-500">{labels.hints[feature]}</p>
+              <p className="mt-1 text-xs text-slate-500">{labels.hints[feature]}</p>
             </div>
             <FeatureToggleForm
               locale={locale}
@@ -474,6 +486,74 @@ function FeaturesSection({
   );
 }
 
+function LeaveTypesSection({
+  rows,
+  today,
+  locale,
+  t,
+}: {
+  rows: LeaveType[];
+  today: string;
+  locale: Locale;
+  t: Dictionary;
+}) {
+  const labels = t.settings.leaveTypes;
+  const name = (row: LeaveType) => ({ en: row.name_en, id: row.name_id, it: row.name_it })[locale] || row.name_en;
+
+  return (
+    <Section title={labels.title} description={labels.description}>
+      {rows.length === 0 ? (
+        <EmptyState>{labels.none}</EmptyState>
+      ) : (
+        <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
+          {rows.map((row) => (
+            <li key={row.id} className="p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-medium text-slate-900">{name(row)}</p>
+                <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{row.code}</code>
+                <Badge tone={row.is_active ? "active" : "inactive"}>
+                  {row.is_active ? labels.shown : labels.hidden}
+                </Badge>
+              </div>
+              <p className="mt-1 text-xs text-slate-500 tabular-nums">
+                {describeOffset(row.earliest_start_offset_days, today, labels.offsetText, locale)} · {labels.sort}{" "}
+                {row.sort_order}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+                <LeaveRequirementSwitch
+                  locale={locale}
+                  leaveType={row}
+                  field="reason"
+                  label={labels.reasonRequired}
+                  saving={t.settings.saving}
+                />
+                <LeaveRequirementSwitch
+                  locale={locale}
+                  leaveType={row}
+                  field="attachment"
+                  label={labels.attachmentRequired}
+                  saving={t.settings.saving}
+                />
+              </div>
+              <details className="mt-3">
+                <summary className="cursor-pointer text-sm font-medium text-link hover:text-link-hover">
+                  {t.settings.edit}
+                </summary>
+                <div className="mt-3 rounded-xl bg-slate-50 p-4">
+                  <LeaveTypeForm locale={locale} labels={t.settings} today={today} leaveType={row} />
+                </div>
+              </details>
+            </li>
+          ))}
+        </ul>
+      )}
+      <AddPanel title={labels.add}>
+        <LeaveTypeForm locale={locale} labels={t.settings} today={today} />
+      </AddPanel>
+    </Section>
+  );
+}
+
 function PlacesSection({ rows, locale, t }: { rows: PickupPlace[]; locale: Locale; t: Dictionary }) {
   const labels = t.settings.places;
 
@@ -482,31 +562,31 @@ function PlacesSection({ rows, locale, t }: { rows: PickupPlace[]; locale: Local
       {rows.length === 0 ? (
         <EmptyState>{labels.none}</EmptyState>
       ) : (
-        <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white">
+        <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
           {rows.map((place) => (
             <li key={place.id} className="p-4">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="font-medium text-stone-900">{place.name}</p>
+                <p className="font-medium text-slate-900">{place.name}</p>
                 <Badge tone={place.is_active ? "active" : "inactive"}>
                   {place.is_active ? labels.active : labels.inactive}
                 </Badge>
               </div>
-              <p className="mt-1 text-xs text-stone-500 tabular-nums">
+              <p className="mt-1 text-xs text-slate-500 tabular-nums">
                 {formatCoordinates(place.lat, place.lng)} · {place.radius_m} m ·{" "}
                 <a
                   href={`https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="font-medium text-amber-700 hover:text-amber-600"
+                  className="font-medium text-link hover:text-link-hover"
                 >
                   {labels.openMap}
                 </a>
               </p>
               <details className="mt-3">
-                <summary className="cursor-pointer text-sm font-medium text-amber-700 hover:text-amber-600">
+                <summary className="cursor-pointer text-sm font-medium text-link hover:text-link-hover">
                   {t.settings.edit}
                 </summary>
-                <div className="mt-3 space-y-4 rounded-xl bg-stone-50 p-4">
+                <div className="mt-3 space-y-4 rounded-xl bg-slate-50 p-4">
                   <PlaceForm locale={locale} labels={t.settings} place={place} />
                   <ConfirmDeleteForm
                     action={deletePlace}

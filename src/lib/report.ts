@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 import { timeZone, type Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { dayType, newestFirst, type AttendanceDay } from "@/lib/attendance";
+import type { LeaveDay } from "@/lib/leave";
 import { formatDate, formatMonth, formatTime, formatWeekday, isoWeekday } from "@/lib/format";
 import type { MonthRange } from "@/lib/month";
 import { policyOn, type PolicyBook } from "@/lib/policy";
@@ -41,6 +42,7 @@ export type AttendanceReportInput = {
   locale: Locale;
   t: Dictionary;
   days: AttendanceDay[];
+  leaves: LeaveDay[];
   generatedAt: Date;
 };
 
@@ -77,6 +79,7 @@ const color = {
   weekend: "FFDDEBF7",
   national: "FFF4CCCC",
   collective: "FFFFF2CC",
+  leave: "FFE4DFEC",
 };
 
 const thin: Partial<ExcelJS.Border> = { style: "thin", color: { argb: color.grid } };
@@ -368,9 +371,38 @@ export async function buildAttendanceReport(input: AttendanceReportInput): Promi
     cell.border = grid;
   }
 
-  const rows = newestFirst(input.days);
-  rows.forEach((day, index) => {
+  const attendanceRows: ({ kind: "attendance"; day: AttendanceDay } | { kind: "leave"; day: LeaveDay })[] = [
+    ...newestFirst(input.days).map((day) => ({ kind: "attendance" as const, day })),
+    ...input.leaves.map((day) => ({ kind: "leave" as const, day })),
+  ];
+  const rows = attendanceRows
+    .map((entry, index) => ({ entry, index }))
+    .sort((x, y) => y.entry.day.work_date.localeCompare(x.entry.day.work_date) || x.index - y.index)
+    .map(({ entry }) => entry);
+  rows.forEach((entry, index) => {
     const row = sheet.getRow(index + 2);
+    if (entry.kind === "leave") {
+      const leave = entry.day;
+      row.values = [
+        new Date(`${leave.work_date}T00:00:00Z`),
+        formatWeekday(isoWeekday(leave.work_date), locale),
+        leave.driver_name,
+        ...Array.from({ length: count - 4 }, () => null),
+        `${a.leave} · ${leave.type_name}`,
+      ];
+      for (let column = 1; column <= count; column += 1) {
+        const spec = columns[column - 1];
+        const cell = row.getCell(column);
+        cell.border = grid;
+        cell.alignment = { vertical: "middle", horizontal: spec.center ? "center" : "left", wrapText: spec.wrap };
+        if (spec.numFmt) {
+          cell.numFmt = spec.numFmt;
+        }
+        cell.fill = fill(color.leave);
+      }
+      return;
+    }
+    const day = entry.day;
     const type = dayType(day);
     const tone = type === "working" ? null : color[type];
     const status = [
@@ -413,6 +445,7 @@ export async function buildAttendanceReport(input: AttendanceReportInput): Promi
     [2, color.weekend, t.report.weekend],
     [3, color.collective, t.report.collective],
     [4, color.national, t.report.national],
+    [5, color.leave, a.leave],
   ];
   for (const [column, tone, label] of legend) {
     const cell = sheet.getCell(legendRow, column);

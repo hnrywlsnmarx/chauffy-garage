@@ -80,7 +80,7 @@ export function HolidayImport({
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-stone-500">{i.source}</p>
+      <p className="text-sm text-slate-500">{i.source}</p>
       <form action={action} className="flex flex-wrap items-end gap-3">
         <input type="hidden" name="lang" value={locale} />
         <label className={labelClass}>
@@ -99,7 +99,7 @@ export function HolidayImport({
         <button
           type="submit"
           disabled={pending}
-          className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-700 hover:bg-stone-100 disabled:opacity-60"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
         >
           {pending ? i.fetching : i.fetch}
         </button>
@@ -111,7 +111,7 @@ export function HolidayImport({
       </form>
       {state.items &&
         (state.items.length === 0 ? (
-          <p className="text-sm text-stone-500">{i.empty}</p>
+          <p className="text-sm text-slate-500">{i.empty}</p>
         ) : (
           <ImportReview key={state.fetchedAt} items={state.items} locale={locale} labels={labels} />
         ))}
@@ -140,16 +140,16 @@ function ImportReview({
   return (
     <form action={action} className="space-y-3">
       <input type="hidden" name="lang" value={locale} />
-      <ul className="divide-y divide-stone-100 rounded-xl border border-stone-200">
+      <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
         {items.map((item) => (
           <li key={item.date} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
             <input type="hidden" name="date" value={item.date} />
             <input type="hidden" name="name" value={item.name} />
             <div className="flex flex-wrap items-center gap-3">
-              <span className="w-40 text-sm tabular-nums text-stone-600">
+              <span className="w-40 text-sm tabular-nums text-slate-600">
                 {formatWeekday(isoWeekday(item.date), locale)}, {formatDate(item.date, locale)}
               </span>
-              <span className="text-sm font-medium text-stone-900">{item.name}</span>
+              <span className="text-sm font-medium text-slate-900">{item.name}</span>
               {item.saved && (
                 <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
                   {i.alreadySaved}
@@ -166,12 +166,12 @@ function ImportReview({
           </li>
         ))}
       </ul>
-      <p className="text-xs text-stone-500">{i.workingHint}</p>
+      <p className="text-xs text-slate-500">{i.workingHint}</p>
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="submit"
           disabled={pending}
-          className="rounded-lg bg-stone-900 px-3 py-2 text-sm font-semibold text-white hover:bg-stone-800 disabled:opacity-60"
+          className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-on-accent hover:bg-accent-hover disabled:opacity-60"
         >
           {pending ? labels.saving : i.save}
         </button>

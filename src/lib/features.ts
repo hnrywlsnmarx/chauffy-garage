@@ -1,4 +1,4 @@
-export const appFeatures = ["attendance", "trip_log", "arrival", "pickup_request"] as const;
+export const appFeatures = ["attendance", "attendance_summary", "leave", "trip_log", "arrival", "pickup_request"] as const;
 
 export type AppFeature = (typeof appFeatures)[number];
 

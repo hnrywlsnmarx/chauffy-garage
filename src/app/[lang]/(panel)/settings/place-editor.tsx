@@ -75,7 +75,7 @@ export function PlaceForm({
       </div>
 
       {place && (
-        <label className="flex items-center gap-2 text-sm text-stone-700">
+        <label className="flex items-center gap-2 text-sm text-slate-700">
           <input
             type="checkbox"
             name="active"

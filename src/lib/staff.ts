@@ -49,3 +49,7 @@ export async function lookupStaff(supabase: SupabaseClient): Promise<StaffLookup
 export function canEdit(user: StaffUser): boolean {
   return user.role === "admin";
 }
+
+export function canCancelLeave(user: StaffUser): boolean {
+  return user.role === "director" || user.role === "admin";
+}

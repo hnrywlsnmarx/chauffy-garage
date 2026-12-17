@@ -23,7 +23,7 @@ export function LoginForm({
       <input type="hidden" name="lang" value={locale} />
 
       <div className="space-y-1.5">
-        <label htmlFor="email" className="text-sm font-medium text-stone-700">
+        <label htmlFor="email" className="text-sm font-medium text-slate-700">
           {labels.email}
         </label>
         <input
@@ -32,12 +32,12 @@ export function LoginForm({
           type="email"
           autoComplete="email"
           required
-          className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
         />
       </div>
 
       <div className="space-y-1.5">
-        <label htmlFor="password" className="text-sm font-medium text-stone-700">
+        <label htmlFor="password" className="text-sm font-medium text-slate-700">
           {labels.password}
         </label>
         <input
@@ -46,7 +46,7 @@ export function LoginForm({
           type="password"
           autoComplete="current-password"
           required
-          className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
         />
       </div>
 
@@ -59,7 +59,7 @@ export function LoginForm({
       <button
         type="submit"
         disabled={pending}
-        className="w-full rounded-lg bg-stone-900 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-60"
+        className="w-full rounded-lg bg-accent px-3 py-2.5 text-sm font-semibold text-on-accent transition hover:bg-accent-hover disabled:opacity-60"
       >
         {pending ? labels.submitting : labels.submit}
       </button>

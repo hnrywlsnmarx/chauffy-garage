@@ -1,6 +1,7 @@
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { dayType, type AttendanceDay, type DayType } from "@/lib/attendance";
+import type { LeaveDay } from "@/lib/leave";
 import { formatDate, formatDecimalHours, formatDuration, formatTime, formatWeekday, isoWeekday } from "@/lib/format";
 
 const stateStyle: Record<AttendanceDay["state"], string> = {
@@ -18,22 +19,50 @@ const rowTone: Record<DayType, string> = {
   national: "bg-red-50",
 };
 
-const swatch: Record<Exclude<DayType, "working">, string> = {
+const swatch: Record<Exclude<DayType, "working"> | "leave", string> = {
   weekend: "bg-sky-100 border-sky-200",
   collective: "bg-amber-100 border-amber-200",
   national: "bg-red-100 border-red-200",
+  leave: "bg-violet-100 border-violet-200",
 };
 
-export function AttendanceTable({ rows, locale, t }: { rows: AttendanceDay[]; locale: Locale; t: Dictionary }) {
+export type AttendanceEntry = { kind: "attendance"; row: AttendanceDay } | { kind: "leave"; row: LeaveDay };
+
+type Entry = AttendanceEntry;
+
+export function mergeEntries(rows: AttendanceDay[], leaves: LeaveDay[]): Entry[] {
+  const entries: Entry[] = [
+    ...rows.map((row) => ({ kind: "attendance" as const, row })),
+    ...leaves.map((row) => ({ kind: "leave" as const, row })),
+  ];
+  return entries
+    .map((entry, index) => ({ entry, index }))
+    .sort((x, y) => y.entry.row.work_date.localeCompare(x.entry.row.work_date) || x.index - y.index)
+    .map(({ entry }) => entry);
+}
+
+export function AttendanceTable({
+  rows,
+  leaves,
+  locale,
+  t,
+}: {
+  rows: AttendanceDay[];
+  leaves?: LeaveDay[];
+  locale: Locale;
+  t: Dictionary;
+}) {
   const a = t.attendance;
   const dash = t.common.empty;
   const right = "px-4 py-3 text-right";
+  const entries = mergeEntries(rows, leaves ?? []);
+  const legend = (Object.keys(swatch) as (keyof typeof swatch)[]).filter((type) => type !== "leave" || leaves);
 
   return (
     <div className="space-y-2">
-      <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
+      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
         <table className="min-w-full text-sm">
-          <thead className="bg-stone-50 text-left text-xs font-semibold uppercase tracking-wide text-stone-500">
+          <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-4 py-3">{a.date}</th>
               <th className="px-4 py-3">{a.day}</th>
@@ -49,8 +78,25 @@ export function AttendanceTable({ rows, locale, t }: { rows: AttendanceDay[]; lo
               <th className="px-4 py-3">{a.status}</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-stone-100">
-            {rows.map((row) => {
+          <tbody className="divide-y divide-slate-100">
+            {entries.map((entry) => {
+              if (entry.kind === "leave") {
+                const row = entry.row;
+                return (
+                  <tr key={row.key} className="tabular-nums bg-violet-50">
+                    <td className="whitespace-nowrap px-4 py-3">{formatDate(row.work_date, locale)}</td>
+                    <td className="whitespace-nowrap px-4 py-3">{formatWeekday(isoWeekday(row.work_date), locale)}</td>
+                    <td className="whitespace-nowrap px-4 py-3">{row.driver_name}</td>
+                    <td colSpan={7} className="px-4 py-3 text-slate-600">
+                      {row.type_name}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`${badge} bg-violet-100 text-violet-700`}>{a.leave}</span>
+                    </td>
+                  </tr>
+                );
+              }
+              const row = entry.row;
               const dayNote = row.holiday_name ?? (row.is_weekend ? a.weekend : null);
               return (
                 <tr key={row.attendance_id} className={`tabular-nums ${rowTone[dayType(row)]}`}>
@@ -69,7 +115,7 @@ export function AttendanceTable({ rows, locale, t }: { rows: AttendanceDay[]; lo
                     <div className="flex flex-wrap gap-1">
                       <span className={`${badge} ${stateStyle[row.state]}`}>{a.states[row.state]}</span>
                       {row.is_offline && <span className={`${badge} bg-amber-50 text-amber-700`}>{a.offline}</span>}
-                      {dayNote && <span className={`${badge} bg-white/70 text-stone-600`}>{dayNote}</span>}
+                      {dayNote && <span className={`${badge} bg-white/70 text-slate-600`}>{dayNote}</span>}
                     </div>
                   </td>
                 </tr>
@@ -78,11 +124,11 @@ export function AttendanceTable({ rows, locale, t }: { rows: AttendanceDay[]; lo
           </tbody>
         </table>
       </div>
-      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
-        {(Object.keys(swatch) as (keyof typeof swatch)[]).map((type) => (
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+        {legend.map((type) => (
           <li key={type} className="flex items-center gap-1.5">
             <span className={`size-3 rounded border ${swatch[type]}`} />
-            {a.dayTypes[type]}
+            {type === "leave" ? a.leave : a.dayTypes[type]}
           </li>
         ))}
       </ul>

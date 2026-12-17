@@ -5,6 +5,8 @@ import { MonthFilter } from "@/components/month-filter";
 import { EmptyState, PageHeader } from "@/components/page-header";
 import { currentLocale, getDictionary } from "@/i18n/dictionary";
 import { fetchAttendanceDays, newestFirst } from "@/lib/attendance";
+import { expandLeaveDays, fetchActiveLeaves } from "@/lib/leave";
+import { fetchPolicyBook, workdayCalendar } from "@/lib/policy";
 import { requireMenu } from "@/lib/menu-access";
 import { resolveMonth } from "@/lib/month";
 import { createClient } from "@/lib/supabase/server";
@@ -19,7 +21,30 @@ export default async function AttendancePage({ searchParams }: PageProps<"/[lang
   const t = getDictionary(locale);
   await io();
   const month = resolveMonth((await searchParams).month, new Date());
-  const rows = newestFirst(await fetchAttendanceDays(await createClient(), { from: month.from, to: month.to }));
+  const supabase = await createClient();
+  const [days, leaves, policies, holidays] = await Promise.all([
+    fetchAttendanceDays(supabase, { from: month.from, to: month.to }),
+    fetchActiveLeaves(supabase, month),
+    fetchPolicyBook(supabase),
+    supabase
+      .from("public_holidays")
+      .select("holiday_date, kind")
+      .gte("holiday_date", month.from)
+      .lte("holiday_date", month.to)
+      .returns<{ holiday_date: string; kind: "national" | "collective" }[]>(),
+  ]);
+  if (holidays.error) {
+    throw new Error(`public_holidays failed: ${holidays.error.message}`);
+  }
+  const rows = newestFirst(days);
+  const attended = new Set(days.map((day) => `${day.driver_id}:${day.work_date}`));
+  const leaveDays = expandLeaveDays({
+    leaves,
+    range: month,
+    calendar: workdayCalendar(policies, holidays.data),
+    locale,
+    attended: (driverId, date) => attended.has(`${driverId}:${date}`),
+  });
 
   return (
     <>
@@ -27,10 +52,10 @@ export default async function AttendancePage({ searchParams }: PageProps<"/[lang
         <PageHeader title={t.attendance.title} description={t.attendance.description} />
         <MonthFilter value={month.value} label={t.common.month} submit={t.common.show} />
       </div>
-      {rows.length === 0 ? (
+      {rows.length + leaveDays.length === 0 ? (
         <EmptyState>{t.attendance.none}</EmptyState>
       ) : (
-        <AttendanceTable rows={rows} locale={locale} t={t} />
+        <AttendanceTable rows={rows} leaves={leaveDays} locale={locale} t={t} />
       )}
     </>
   );

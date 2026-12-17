@@ -1,0 +1,1 @@
+export const themeScript = `(function(){try{var d=document.documentElement;var t=localStorage.getItem("chauffy_theme");if(t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches)){d.classList.add("dark")}if(localStorage.getItem("chauffy_sidebar")==="collapsed"){d.dataset.sidebar="collapsed"}}catch(e){}})();`;

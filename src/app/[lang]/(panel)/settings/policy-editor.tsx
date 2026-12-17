@@ -38,7 +38,7 @@ export function PolicyForm({
   return (
     <form action={action} className="space-y-4">
       <input type="hidden" name="lang" value={locale} />
-      <p className="text-sm text-stone-500">{p.formHint}</p>
+      <p className="text-sm text-slate-500">{p.formHint}</p>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={labelClass}>
@@ -105,7 +105,7 @@ export function PolicyForm({
       <p className={hintClass}>{p.workHoursHint}</p>
 
       <div className="space-y-1">
-        <label className="flex items-center gap-2 text-sm text-stone-700">
+        <label className="flex items-center gap-2 text-sm text-slate-700">
           <input
             type="checkbox"
             name="overtime_deducts_lunch"
@@ -118,7 +118,7 @@ export function PolicyForm({
       </div>
 
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium text-stone-700">{p.countFrom.title}</legend>
+        <legend className="text-sm font-medium text-slate-700">{p.countFrom.title}</legend>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {countFromDays.map((day) => (
             <label key={day} className={labelClass}>
@@ -138,10 +138,10 @@ export function PolicyForm({
       </fieldset>
 
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium text-stone-700">{p.weekendDays}</legend>
+        <legend className="text-sm font-medium text-slate-700">{p.weekendDays}</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-2">
           {isoDays.map((day) => (
-            <label key={day} className="flex items-center gap-2 text-sm text-stone-700">
+            <label key={day} className="flex items-center gap-2 text-sm text-slate-700">
               <input
                 type="checkbox"
                 name="weekend"
@@ -153,7 +153,7 @@ export function PolicyForm({
             </label>
           ))}
         </div>
-        <label className="flex items-center gap-2 pt-1 text-sm text-stone-700">
+        <label className="flex items-center gap-2 pt-1 text-sm text-slate-700">
           <input
             type="checkbox"
             name="weekend_overtime"
@@ -213,11 +213,11 @@ export function PolicyToggleForm({
         role="switch"
         aria-checked={active}
         disabled={active || pending}
-        className="flex items-center gap-2 text-sm font-medium text-stone-700 disabled:cursor-default"
+        className="flex items-center gap-2 text-sm font-medium text-slate-700 disabled:cursor-default"
       >
         <span
           className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
-            active ? "bg-emerald-600" : "bg-stone-300"
+            active ? "bg-emerald-600" : "bg-slate-300"
           } ${pending ? "opacity-60" : ""}`}
         >
           <span

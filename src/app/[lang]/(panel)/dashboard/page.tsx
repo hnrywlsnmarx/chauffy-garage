@@ -1,21 +1,45 @@
 import type { Metadata } from "next";
 import { io } from "next/cache";
 import Link from "next/link";
-import { AttendanceTable } from "@/components/attendance-table";
+import { AttendanceTable, mergeEntries } from "@/components/attendance-table";
 import { EmptyState, PageHeader } from "@/components/page-header";
+import { pageParam, paginate, Pagination } from "@/components/pagination";
 import { localePath, type Locale } from "@/i18n/config";
 import { currentLocale, getDictionary } from "@/i18n/dictionary";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import {
+  bucketTotals,
+  dayBuckets,
   elapsedSeconds,
   fetchAttendanceDays,
   newestFirst,
+  restingDays,
   runningWorkedSeconds,
   type AttendanceDay,
+  type DayBucket,
 } from "@/lib/attendance";
+import {
+  expandLeaveDays,
+  fetchActiveLeaves,
+  isOnLeave,
+  type LeaveSpan,
+} from "@/lib/leave";
 import { requireMenu } from "@/lib/menu-access";
-import { fetchPolicyBook, policyOn, ruleForDay, type DayRule, type PolicyBook } from "@/lib/policy";
-import { formatDay, formatDuration, formatDurationWords, formatMonth, formatTime } from "@/lib/format";
+import {
+  fetchPolicyBook,
+  policyOn,
+  ruleForDay,
+  workdayCalendar,
+  type DayRule,
+  type PolicyBook,
+} from "@/lib/policy";
+import {
+  formatDay,
+  formatDuration,
+  formatDurationWords,
+  formatMonth,
+  formatTime,
+} from "@/lib/format";
 import { currentDateValue, resolveMonth } from "@/lib/month";
 import { createClient } from "@/lib/supabase/server";
 import { fetchSummary } from "@/lib/summary";
@@ -42,6 +66,11 @@ type ArrivalRow = {
   place_name: string | null;
 };
 
+type HolidayRow = {
+  holiday_date: string;
+  kind: "national" | "collective";
+};
+
 type DriverStatus =
   | { kind: "driving"; since: string }
   | { kind: "waiting"; since: string; place: string | null }
@@ -52,13 +81,13 @@ type Presence = "working" | "done" | "absent";
 const presenceStyle: Record<Presence, string> = {
   working: "bg-sky-50 text-sky-700",
   done: "bg-emerald-50 text-emerald-700",
-  absent: "bg-stone-100 text-stone-500",
+  absent: "bg-slate-100 text-slate-500",
 };
 
 const statusStyle: Record<DriverStatus["kind"], string> = {
   driving: "bg-sky-50 text-sky-700",
   waiting: "bg-amber-50 text-amber-700",
-  off: "bg-stone-100 text-stone-500",
+  off: "bg-slate-100 text-slate-500",
 };
 
 const stateStyle: Record<TripRow["state"], string> = {
@@ -71,7 +100,11 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: getDictionary(await currentLocale()).dashboard.title };
 }
 
-export default async function DashboardPage() {
+const attendancePageSize = 10;
+
+export default async function DashboardPage({
+  searchParams,
+}: PageProps<"/[lang]/dashboard">) {
   const { visibility } = await requireMenu("dashboard");
   const locale = await currentLocale();
   const t = getDictionary(locale);
@@ -79,15 +112,35 @@ export default async function DashboardPage() {
   const now = new Date();
   const today = currentDateValue(now);
   const month = resolveMonth(undefined, now);
-  const recentFrom = new Date(Date.parse(`${today}T00:00:00Z`) - 31 * 86_400_000).toISOString().slice(0, 10);
+  const requestedPage = pageParam((await searchParams).page);
+  const recentFrom = new Date(
+    Date.parse(`${today}T00:00:00Z`) - 365 * 86_400_000
+  )
+    .toISOString()
+    .slice(0, 10);
+  const leaveUntil = new Date(Date.parse(`${today}T00:00:00Z`) + 366 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
 
   const showAttendance = visibility.attendance || visibility.attendance_summary;
   const supabase = await createClient();
-  const [summary, trips, drivers, arrivals, incomplete, recentDays, policies, holidayToday] = await Promise.all([
+  const [
+    summary,
+    trips,
+    drivers,
+    arrivals,
+    incomplete,
+    recentDays,
+    policies,
+    holidays,
+    leaves,
+  ] = await Promise.all([
     fetchSummary(supabase, { ...month, to: today }),
     supabase
       .from("shift_overview")
-      .select("id, driver_id, driver_name, shift_date, start_at, end_at, state, duration_seconds")
+      .select(
+        "id, driver_id, driver_name, shift_date, start_at, end_at, state, duration_seconds"
+      )
       .order("start_at", { ascending: false })
       .limit(20)
       .returns<TripRow[]>(),
@@ -111,16 +164,23 @@ export default async function DashboardPage() {
       .gte("shift_date", month.from)
       .lte("shift_date", today),
     showAttendance
-      ? fetchAttendanceDays(supabase, { from: recentFrom < month.from ? recentFrom : month.from, to: today })
+      ? fetchAttendanceDays(supabase, {
+          from: recentFrom < month.from ? recentFrom : month.from,
+          to: today,
+        })
       : Promise.resolve<AttendanceDay[]>([]),
     showAttendance
       ? fetchPolicyBook(supabase)
       : Promise.resolve<PolicyBook>({ policies: [], activations: [] }),
     supabase
       .from("public_holidays")
-      .select("kind")
-      .eq("holiday_date", today)
-      .maybeSingle<{ kind: "national" | "collective" }>(),
+      .select("holiday_date, kind")
+      .gte("holiday_date", recentFrom < month.from ? recentFrom : month.from)
+      .lte("holiday_date", leaveUntil)
+      .returns<HolidayRow[]>(),
+    showAttendance
+      ? fetchActiveLeaves(supabase, { from: recentFrom, to: leaveUntil })
+      : Promise.resolve<LeaveSpan[]>([]),
   ]);
 
   if (trips.error) {
@@ -132,19 +192,56 @@ export default async function DashboardPage() {
   if (arrivals.error) {
     throw new Error(`pickup_arrivals failed: ${arrivals.error.message}`);
   }
-  if (holidayToday.error) {
-    throw new Error(`public_holidays failed: ${holidayToday.error.message}`);
+  if (holidays.error) {
+    throw new Error(`public_holidays failed: ${holidays.error.message}`);
   }
   if (incomplete.error) {
     throw new Error(`shift_overview count failed: ${incomplete.error.message}`);
   }
 
-  const waitingMonth = summary.reduce((total, row) => total + row.waiting_seconds, 0);
-  const attendanceDays = recentDays.filter((day) => day.work_date >= month.from);
-  const attendance = newestFirst(recentDays).slice(0, 5);
-  const attendanceToday = attendanceDays.filter((day) => day.work_date === today);
-  const worked = (days: AttendanceDay[]) => days.reduce((total, day) => total + runningWorkedSeconds(day, now), 0);
-  const overtimeMonth = attendanceDays.reduce((total, day) => total + (day.overtime_seconds ?? 0), 0);
+  const waitingMonth = summary.reduce(
+    (total, row) => total + row.waiting_seconds,
+    0
+  );
+  const attendanceDays = recentDays.filter(
+    (day) => day.work_date >= month.from
+  );
+  const attendanceToday = attendanceDays.filter(
+    (day) => day.work_date === today
+  );
+  const worked = (days: AttendanceDay[]) =>
+    days.reduce((total, day) => total + runningWorkedSeconds(day, now), 0);
+  const overtimeMonth = attendanceDays.reduce(
+    (total, day) => total + (day.overtime_seconds ?? 0),
+    0
+  );
+  const buckets = bucketTotals(attendanceDays, now);
+  const calendar = workdayCalendar(policies, holidays.data);
+  const holidayKinds = calendar.holidays;
+  const attendedOn = new Set(
+    recentDays.map((day) => `${day.driver_id}:${day.work_date}`)
+  );
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const resting = restingDays({
+    driverIds: drivers.data.map((driver) => driver.id),
+    days: recentDays,
+    from: month.from,
+    to: yesterday,
+    calendar,
+    onLeave: (driverId, date) => isOnLeave(leaves, driverId, date),
+  });
+  const attended = (driverId: string, date: string) => attendedOn.has(`${driverId}:${date}`);
+  const leaveDays = expandLeaveDays({ leaves, range: month, calendar, locale, attended }).length;
+  const attendance = paginate(
+    mergeEntries(
+      newestFirst(recentDays),
+      expandLeaveDays({ leaves, range: { from: recentFrom, to: leaveUntil }, calendar, locale, attended }),
+    ),
+    requestedPage,
+    attendancePageSize
+  );
 
   const statuses = drivers.data.map((driver) => ({
     driver,
@@ -152,95 +249,199 @@ export default async function DashboardPage() {
     day: attendanceToday.find((row) => row.driver_id === driver.id),
   }));
   const showTrips = visibility.shifts || visibility.rekap;
-  const rule = ruleForDay(policyOn(policies, today), today, holidayToday.data?.kind ?? null);
+  const rule = ruleForDay(
+    policyOn(policies, today),
+    today,
+    holidayKinds.get(today) ?? null
+  );
 
   const monthName = formatMonth(month.value, locale);
   const incompleteCount = incomplete.count ?? 0;
+  const fromAttendance = t.dashboard.fromAttendance.replace(
+    "{month}",
+    monthName
+  );
   const d = t.dashboard;
+  const bucketItem = (bucket: DayBucket, value: string | null): StatItem => ({
+    key: bucket,
+    label: d.cards.buckets[bucket],
+    dot: bucketDot[bucket],
+    value,
+  });
 
   return (
     <>
       <PageHeader title={d.title} description={d.description} />
       <div className="space-y-8">
-        <section>
-          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-stone-500">{d.now}</h2>
-          {statuses.length === 0 ? (
-            <EmptyState>{d.noDrivers}</EmptyState>
-          ) : (
-            <div className="grid gap-4 md:grid-cols-2">
-              {statuses.map(({ driver, status, day }) => {
-                const presence = presenceOf(day);
-                const presenceText = showAttendance ? describePresence(day, now, locale, t) : null;
-                return (
-                  <div key={driver.id} className="rounded-2xl border border-stone-200 bg-white p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-semibold text-stone-900">{driver.full_name}</p>
+        <div
+          className={
+            showAttendance ? "grid items-start gap-4 lg:grid-cols-2" : undefined
+          }
+        >
+          <section>
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
+              {d.now}
+            </h2>
+            {statuses.length === 0 ? (
+              <EmptyState>{d.noDrivers}</EmptyState>
+            ) : (
+              <div
+                className={`grid gap-4 ${
+                  showAttendance ? "" : "md:grid-cols-2"
+                }`}
+              >
+                {statuses.map(({ driver, status, day }) => {
+                  const presence = presenceOf(day);
+                  const presenceText = showAttendance
+                    ? describePresence(day, now, locale, t)
+                    : null;
+                  return (
+                    <div
+                      key={driver.id}
+                      className="rounded-2xl border border-slate-200 bg-white p-5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-semibold text-slate-900">
+                          {driver.full_name}
+                        </p>
+                        {showAttendance ? (
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-xs font-semibold ${presenceStyle[presence]}`}
+                          >
+                            {d[presence]}
+                          </span>
+                        ) : (
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                              statusStyle[status.kind]
+                            }`}
+                          >
+                            {d[status.kind]}
+                          </span>
+                        )}
+                      </div>
                       {showAttendance ? (
-                        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${presenceStyle[presence]}`}>
-                          {d[presence]}
-                        </span>
+                        presenceText && (
+                          <p className="mt-2 text-sm text-slate-600 tabular-nums">
+                            {presenceText}
+                          </p>
+                        )
                       ) : (
-                        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyle[status.kind]}`}>
-                          {d[status.kind]}
-                        </span>
+                        <p className="mt-2 text-sm text-slate-600 tabular-nums">
+                          {describeStatus(status, now, today, locale, t)}
+                        </p>
+                      )}
+                      {showAttendance && <RuleBlock rule={rule} t={t} />}
+                      {showAttendance && showTrips && (
+                        <p className="mt-3 border-t border-slate-100 pt-3 text-sm text-slate-600 tabular-nums">
+                          <span className="mr-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                            {d.trip}
+                          </span>
+                          {status.kind === "off"
+                            ? describeStatus(status, now, today, locale, t)
+                            : `${d[status.kind]} · ${describeStatus(
+                                status,
+                                now,
+                                today,
+                                locale,
+                                t
+                              )}`}
+                        </p>
                       )}
                     </div>
-                    {showAttendance ? (
-                      presenceText && <p className="mt-2 text-sm text-stone-600 tabular-nums">{presenceText}</p>
-                    ) : (
-                      <p className="mt-2 text-sm text-stone-600 tabular-nums">
-                        {describeStatus(status, now, today, locale, t)}
-                      </p>
-                    )}
-                    {showAttendance && <RuleBlock rule={rule} t={t} />}
-                    {showAttendance && showTrips && (
-                      <p className="mt-3 border-t border-stone-100 pt-3 text-sm text-stone-600 tabular-nums">
-                        <span className="mr-2 text-xs font-semibold uppercase tracking-wide text-stone-400">
-                          {d.trip}
-                        </span>
-                        {status.kind === "off"
-                          ? describeStatus(status, now, today, locale, t)
-                          : `${d[status.kind]} · ${describeStatus(status, now, today, locale, t)}`}
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  );
+                })}
+              </div>
+            )}
+          </section>
           {showAttendance && (
-            <>
-              <Stat
-                label={d.workedToday}
-                value={formatDuration(worked(attendanceToday))}
-                note={d.presentToday.replace("{count}", String(attendanceToday.length))}
+            <section className="lg:mt-8">
+              <StatGroup
+                title={d.cards.groups.attendance}
+                note={fromAttendance}
+                items={dayBuckets.map((bucket) =>
+                  bucketItem(bucket, String(buckets[bucket].days))
+                )}
               />
-              <Stat
-                label={d.workedMonth}
-                value={formatDuration(worked(attendanceDays))}
-                note={d.fromAttendance.replace("{month}", monthName)}
+              <StatGroup
+                title={d.cards.groups.leaveResting}
+                note={monthName}
+                items={[
+                  {
+                    key: "leave",
+                    label: d.cards.leave,
+                    value: String(leaveDays),
+                    hint: d.cards.leaveNote,
+                  },
+                  {
+                    key: "resting",
+                    label: d.cards.resting,
+                    value: String(resting),
+                    hint: d.cards.restingNote,
+                  },
+                ]}
               />
-              <Stat
-                label={d.overtimeMonth}
-                value={formatDuration(overtimeMonth)}
-                note={d.fromAttendance.replace("{month}", monthName)}
-              />
-            </>
+            </section>
           )}
-          {/* <Stat label={d.waitingMonth} value={formatDuration(waitingMonth)} note={monthName} /> */}
-        </section>
+        </div>
+
+        {showAttendance && (
+          <section className="grid gap-4 xl:grid-cols-2">
+            <StatGroup
+              title={d.cards.groups.hours}
+              note={fromAttendance}
+              items={dayBuckets.map((bucket) =>
+                bucketItem(
+                  bucket,
+                  formatDuration(buckets[bucket].normalSeconds)
+                )
+              )}
+            />
+
+            <StatGroup
+              title={d.cards.groups.overtime}
+              note={fromAttendance}
+              items={dayBuckets.map((bucket) =>
+                bucketItem(
+                  bucket,
+                  formatDuration(buckets[bucket].overtimeSeconds)
+                )
+              )}
+            />
+            <StatGroup
+              title={d.cards.groups.overall}
+              note={fromAttendance}
+              items={[
+                {
+                  key: "worked",
+                  label: d.cards.groups.hours,
+                  value: formatDuration(worked(attendanceDays)),
+                },
+                {
+                  key: "overtime",
+                  label: d.cards.groups.overtime,
+                  value: formatDuration(overtimeMonth),
+                },
+              ]}
+            />
+
+            {/* <Stat
+              label={d.workedToday}
+              value={formatDuration(worked(attendanceToday))}
+              note={d.presentToday.replace("{count}", String(attendanceToday.length))}
+            /> */}
+            {/* <Stat label={d.waitingMonth} value={formatDuration(waitingMonth)} note={monthName} /> */}
+          </section>
+        )}
 
         {/* <section
           className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-5 ${
-            incompleteCount > 0 ? "border-red-200 bg-red-50" : "border-stone-200 bg-white"
+            incompleteCount > 0 ? "border-red-200 bg-red-50" : "border-slate-200 bg-white"
           }`}
         >
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">{d.attention}</p>
-            <p className={`mt-1 text-sm ${incompleteCount > 0 ? "font-semibold text-red-700" : "text-stone-600"}`}>
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{d.attention}</p>
+            <p className={`mt-1 text-sm ${incompleteCount > 0 ? "font-semibold text-red-700" : "text-slate-600"}`}>
               {incompleteCount > 0
                 ? d.incomplete.replace("{month}", monthName).replace("{count}", String(incompleteCount))
                 : d.allGood.replace("{month}", monthName)}
@@ -249,7 +450,7 @@ export default async function DashboardPage() {
           {incompleteCount > 0 && visibility.shifts && (
             <Link
               href={localePath(locale, "/shifts")}
-              className="rounded-lg bg-stone-900 px-3 py-2 text-sm font-semibold text-white hover:bg-stone-800"
+              className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-on-accent hover:bg-accent-hover"
             >
               {d.viewTrips}
             </Link>
@@ -259,24 +460,41 @@ export default async function DashboardPage() {
         {visibility.attendance && (
           <section>
             <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">{d.recentAttendance}</h2>
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
+                {d.attendanceList}
+              </h2>
               <Link
                 href={localePath(locale, "/attendance")}
-                className="text-sm font-medium text-amber-700 hover:text-amber-600"
+                className="text-sm font-medium text-link hover:text-link-hover"
               >
                 {d.viewAll}
               </Link>
             </div>
-            {attendance.length === 0 ? (
+            {attendance.rows.length === 0 ? (
               <EmptyState>{d.noAttendance}</EmptyState>
             ) : (
-              <AttendanceTable rows={attendance} locale={locale} t={t} />
+              <div className="space-y-3">
+                <AttendanceTable
+                  rows={attendance.rows.flatMap((entry) => (entry.kind === "attendance" ? [entry.row] : []))}
+                  leaves={attendance.rows.flatMap((entry) => (entry.kind === "leave" ? [entry.row] : []))}
+                  locale={locale}
+                  t={t}
+                />
+                <Pagination
+                  page={attendance.page}
+                  pageCount={attendance.pageCount}
+                  href={(page) =>
+                    `${localePath(locale, "/dashboard")}?page=${page}`
+                  }
+                  t={t}
+                />
+              </div>
             )}
           </section>
         )}
 
         {/* <section>
-          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-stone-500">{d.recent}</h2>
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">{d.recent}</h2>
           {trips.data.length === 0 ? (
             <EmptyState>{d.noRecent}</EmptyState>
           ) : (
@@ -288,14 +506,24 @@ export default async function DashboardPage() {
   );
 }
 
-function driverStatus(driverId: string, trips: TripRow[], arrivals: ArrivalRow[]): DriverStatus {
-  const open = trips.find((trip) => trip.driver_id === driverId && trip.state === "open");
+function driverStatus(
+  driverId: string,
+  trips: TripRow[],
+  arrivals: ArrivalRow[]
+): DriverStatus {
+  const open = trips.find(
+    (trip) => trip.driver_id === driverId && trip.state === "open"
+  );
   if (open) {
     return { kind: "driving", since: open.start_at };
   }
   const arrival = arrivals.find((row) => row.driver_id === driverId);
   if (arrival) {
-    return { kind: "waiting", since: arrival.arrived_at, place: arrival.place_name };
+    return {
+      kind: "waiting",
+      since: arrival.arrived_at,
+      place: arrival.place_name,
+    };
   }
   const last = trips.find((trip) => trip.driver_id === driverId && trip.end_at);
   return { kind: "off", lastEnd: last?.end_at ?? null };
@@ -307,13 +535,26 @@ function moment(iso: string, today: string, locale: Locale): string {
   return day === today ? time : `${formatDay(day, locale)} ${time}`;
 }
 
-function describeStatus(status: DriverStatus, now: Date, today: string, locale: Locale, t: Dictionary): string {
+function describeStatus(
+  status: DriverStatus,
+  now: Date,
+  today: string,
+  locale: Locale,
+  t: Dictionary
+): string {
   const d = t.dashboard;
   if (status.kind === "off") {
-    return status.lastEnd ? d.lastTrip.replace("{time}", moment(status.lastEnd, today, locale)) : d.noTrips;
+    return status.lastEnd
+      ? d.lastTrip.replace("{time}", moment(status.lastEnd, today, locale))
+      : d.noTrips;
   }
-  const elapsed = formatDuration((now.getTime() - new Date(status.since).getTime()) / 1000);
-  const since = `${d.since.replace("{time}", moment(status.since, today, locale))} (${elapsed})`;
+  const elapsed = formatDuration(
+    (now.getTime() - new Date(status.since).getTime()) / 1000
+  );
+  const since = `${d.since.replace(
+    "{time}",
+    moment(status.since, today, locale)
+  )} (${elapsed})`;
   if (status.kind === "waiting" && status.place) {
     return `${d.at.replace("{place}", status.place)} · ${since}`;
   }
@@ -327,23 +568,51 @@ function presenceOf(day: AttendanceDay | undefined): Presence {
   return day.clock_out_at ? "done" : "working";
 }
 
-function describePresence(day: AttendanceDay | undefined, now: Date, locale: Locale, t: Dictionary): string | null {
+function describePresence(
+  day: AttendanceDay | undefined,
+  now: Date,
+  locale: Locale,
+  t: Dictionary
+): string | null {
   const d = t.dashboard;
   if (!day) {
     return null;
   }
-  const parts = [d.clockedIn.replace("{time}", formatTime(day.clock_in_at, locale) ?? "")];
-  if (new Date(day.count_start_at).getTime() > new Date(day.clock_in_at).getTime()) {
-    parts.push(d.countedFrom.replace("{time}", formatTime(day.count_start_at, locale) ?? ""));
+  const parts = [
+    d.clockedIn.replace("{time}", formatTime(day.clock_in_at, locale) ?? ""),
+  ];
+  if (
+    new Date(day.count_start_at).getTime() > new Date(day.clock_in_at).getTime()
+  ) {
+    parts.push(
+      d.countedFrom.replace(
+        "{time}",
+        formatTime(day.count_start_at, locale) ?? ""
+      )
+    );
   }
   if (!day.clock_out_at) {
-    parts.push(d.workedSoFar.replace("{duration}", formatDurationWords(elapsedSeconds(day, now), t.common.units, locale)));
+    parts.push(
+      d.workedSoFar.replace(
+        "{duration}",
+        formatDurationWords(elapsedSeconds(day, now), t.common.units, locale)
+      )
+    );
     return parts.join(" · ");
   }
-  parts.push(d.clockedOut.replace("{time}", formatTime(day.clock_out_at, locale) ?? ""));
-  parts.push(d.workedDone.replace("{duration}", formatDuration(day.worked_seconds) ?? ""));
+  parts.push(
+    d.clockedOut.replace("{time}", formatTime(day.clock_out_at, locale) ?? "")
+  );
+  parts.push(
+    d.workedDone.replace("{duration}", formatDuration(day.worked_seconds) ?? "")
+  );
   if (day.overtime_seconds) {
-    parts.push(d.overtimeShort.replace("{duration}", formatDuration(day.overtime_seconds) ?? ""));
+    parts.push(
+      d.overtimeShort.replace(
+        "{duration}",
+        formatDuration(day.overtime_seconds) ?? ""
+      )
+    );
   }
   return parts.join(" · ");
 }
@@ -365,37 +634,121 @@ function RuleBlock({ rule, t }: { rule: DayRule; t: Dictionary }) {
     [p.normalDaily, formatDuration(rule.standardMinutes * 60) ?? ""],
   ];
   return (
-    <div className="mt-3 border-t border-stone-100 pt-3 text-xs text-stone-600">
-      <p className="mb-1.5 font-semibold uppercase tracking-wide text-stone-400">{t.dashboard.rules}</p>
+    <div className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-600">
+      <p className="mb-1.5 font-semibold uppercase tracking-wide text-slate-400">
+        {t.dashboard.rules}
+      </p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 tabular-nums">
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
-            <dt className="text-stone-500">{label}</dt>
-            <dd className="text-stone-800">{value}</dd>
+            <dt className="text-slate-500">{label}</dt>
+            <dd className="text-slate-800">{value}</dd>
           </div>
         ))}
       </dl>
-      <p className="mt-1.5 text-stone-500">{formula}</p>
+      <p className="mt-1.5 text-slate-500">{formula}</p>
     </div>
   );
 }
 
-function Stat({ label, value, note }: { label: string; value: string | null; note: string }) {
+const bucketDot: Record<DayBucket, string> = {
+  regular: "bg-slate-400",
+  saturday: "bg-sky-500",
+  sundayHoliday: "bg-red-500",
+};
+
+type StatItem = {
+  key: string;
+  label: string;
+  value: string | null;
+  dot?: string;
+  hint?: string;
+};
+
+const gridCols: Record<number, string> = {
+  1: "sm:grid-cols-1",
+  2: "sm:grid-cols-2",
+  3: "sm:grid-cols-3",
+};
+
+function StatGroup({
+  title,
+  note,
+  items,
+}: {
+  title: string;
+  note: string;
+  items: StatItem[];
+}) {
   return (
-    <div className="rounded-2xl border border-stone-200 bg-white p-5">
-      <p className="text-xs font-medium uppercase tracking-wide text-stone-500">{label}</p>
-      <p className="mt-2 text-3xl font-bold tabular-nums text-stone-900">{value}</p>
-      <p className="mt-1 text-xs text-stone-500">{note}</p>
+    <div className="rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+        <p className="text-xs text-slate-500">{note}</p>
+      </div>
+      <div
+        className={`grid gap-3 ${gridCols[items.length] ?? "sm:grid-cols-3"}`}
+      >
+        {items.map((item) => (
+          <div key={item.key} className="rounded-xl bg-slate-50 p-4">
+            <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-slate-500">
+              {item.dot && (
+                <span
+                  aria-hidden="true"
+                  className={`size-2 shrink-0 rounded-full ${item.dot}`}
+                />
+              )}
+              {item.label}
+            </p>
+            <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900">
+              {item.value}
+            </p>
+            {item.hint && (
+              <p className="mt-1 text-xs text-slate-500">{item.hint}</p>
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-function RecentTrips({ rows, locale, t }: { rows: TripRow[]; locale: Locale; t: Dictionary }) {
+function Stat({
+  label,
+  value,
+  note,
+}: {
+  label: string;
+  value: string | null;
+  note: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5">
+      <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+        {label}
+      </p>
+      <p className="mt-2 text-3xl font-bold tabular-nums text-slate-900">
+        {value}
+      </p>
+      <p className="mt-1 text-xs text-slate-500">{note}</p>
+    </div>
+  );
+}
+
+function RecentTrips({
+  rows,
+  locale,
+  t,
+}: {
+  rows: TripRow[];
+  locale: Locale;
+  t: Dictionary;
+}) {
   const dash = t.common.empty;
   return (
-    <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
+    <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
       <table className="min-w-full text-sm">
-        <thead className="bg-stone-50 text-left text-xs font-semibold uppercase tracking-wide text-stone-500">
+        <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
           <tr>
             <th className="px-4 py-3">{t.shifts.date}</th>
             <th className="px-4 py-3">{t.shifts.driver}</th>
@@ -405,16 +758,26 @@ function RecentTrips({ rows, locale, t }: { rows: TripRow[]; locale: Locale; t: 
             <th className="px-4 py-3">{t.shifts.status}</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-stone-100">
+        <tbody className="divide-y divide-slate-100">
           {rows.map((row) => (
             <tr key={row.id} className="tabular-nums">
-              <td className="whitespace-nowrap px-4 py-3">{formatDay(row.shift_date, locale)}</td>
+              <td className="whitespace-nowrap px-4 py-3">
+                {formatDay(row.shift_date, locale)}
+              </td>
               <td className="whitespace-nowrap px-4 py-3">{row.driver_name}</td>
               <td className="px-4 py-3">{formatTime(row.start_at, locale)}</td>
-              <td className="px-4 py-3">{formatTime(row.end_at, locale) ?? dash}</td>
-              <td className="px-4 py-3 text-right font-medium">{formatDuration(row.duration_seconds) ?? dash}</td>
               <td className="px-4 py-3">
-                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${stateStyle[row.state]}`}>
+                {formatTime(row.end_at, locale) ?? dash}
+              </td>
+              <td className="px-4 py-3 text-right font-medium">
+                {formatDuration(row.duration_seconds) ?? dash}
+              </td>
+              <td className="px-4 py-3">
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                    stateStyle[row.state]
+                  }`}
+                >
                   {t.shifts.states[row.state]}
                 </span>
               </td>

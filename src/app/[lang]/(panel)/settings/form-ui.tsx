@@ -5,13 +5,13 @@ import type { Locale } from "@/i18n/config";
 import type { DeleteState } from "./actions";
 
 export const inputClass =
-  "w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 disabled:bg-stone-100 disabled:text-stone-500";
+  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:bg-slate-100 disabled:text-slate-500";
 
-export const labelClass = "space-y-1.5 text-sm font-medium text-stone-700";
+export const labelClass = "space-y-1.5 text-sm font-medium text-slate-700";
 
-export const hintClass = "block text-xs font-normal text-stone-500";
+export const hintClass = "block text-xs font-normal text-slate-500";
 
-export const checkboxClass = "size-4 accent-amber-600";
+export const checkboxClass = "size-4 accent-accent";
 
 export function FormFooter({
   pending,
@@ -33,7 +33,7 @@ export function FormFooter({
       <button
         type="submit"
         disabled={pending}
-        className="rounded-lg bg-stone-900 px-3 py-2 text-sm font-semibold text-white hover:bg-stone-800 disabled:opacity-60"
+        className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-on-accent hover:bg-accent-hover disabled:opacity-60"
       >
         {pending ? saving : submit}
       </button>

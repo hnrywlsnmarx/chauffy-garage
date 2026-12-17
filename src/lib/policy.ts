@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CountFrom, CountFromDay } from "@/lib/count-from";
 import { isoWeekday } from "@/lib/format";
+import type { HolidayKind, WorkdayCalendar } from "@/lib/workdays";
 
 export type WorkPolicy = {
   id: string;
@@ -97,5 +98,12 @@ export function ruleForDay(
     standardMinutes: fullOvertime ? 0 : (policy?.normal_daily_minutes ?? 480),
     fullOvertime,
     deductsLunch: policy?.overtime_deducts_lunch ?? true,
+  };
+}
+
+export function workdayCalendar(book: PolicyBook, holidays: { holiday_date: string; kind: HolidayKind }[]): WorkdayCalendar {
+  return {
+    holidays: new Map(holidays.map((row) => [row.holiday_date, row.kind])),
+    weekendDays: (date) => policyOn(book, date)?.weekend_days ?? [6, 7],
   };
 }

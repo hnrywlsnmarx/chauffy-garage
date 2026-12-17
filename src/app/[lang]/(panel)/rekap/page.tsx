@@ -35,7 +35,7 @@ export default async function SummaryPage({ searchParams }: PageProps<"/[lang]/r
           {rows.length > 0 && (
             <a
               href={exportHref}
-              className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-semibold text-stone-700 hover:bg-stone-100"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
             >
               {t.summary.exportExcel}
             </a>
@@ -48,19 +48,19 @@ export default async function SummaryPage({ searchParams }: PageProps<"/[lang]/r
       ) : (
         <div className="space-y-6">
           <section>
-            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-stone-500">
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
               {t.summary.totals} · {formatMonth(month.value, locale)}
             </h2>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {totals.map((total) => (
-                <div key={total.driver_id} className="rounded-2xl border border-stone-200 bg-white p-5">
-                  <p className="text-sm font-semibold text-stone-900">{total.driver_name}</p>
+                <div key={total.driver_id} className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <p className="text-sm font-semibold text-slate-900">{total.driver_name}</p>
                   <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm tabular-nums">
-                    <dt className="text-stone-500">{t.summary.trips}</dt>
+                    <dt className="text-slate-500">{t.summary.trips}</dt>
                     <dd className="text-right font-medium">{total.shift_count}</dd>
-                    <dt className="text-stone-500">{t.summary.worked}</dt>
+                    <dt className="text-slate-500">{t.summary.worked}</dt>
                     <dd className="text-right font-medium">{formatDuration(total.worked_seconds)}</dd>
-                    <dt className="text-stone-500">{t.summary.waiting}</dt>
+                    <dt className="text-slate-500">{t.summary.waiting}</dt>
                     <dd className="text-right">{formatDuration(total.waiting_seconds)}</dd>
                   </dl>
                 </div>
@@ -68,9 +68,9 @@ export default async function SummaryPage({ searchParams }: PageProps<"/[lang]/r
             </div>
           </section>
 
-          <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
             <table className="min-w-full text-sm">
-              <thead className="bg-stone-50 text-left text-xs font-semibold uppercase tracking-wide text-stone-500">
+              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3">{t.summary.date}</th>
                   <th className="px-4 py-3">{t.summary.driver}</th>
@@ -80,7 +80,7 @@ export default async function SummaryPage({ searchParams }: PageProps<"/[lang]/r
                   <th className="px-4 py-3">{t.summary.flags}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100">
+              <tbody className="divide-y divide-slate-100">
                 {rows.map((row) => {
                   const flags = rowFlags(row, t);
                   return (
@@ -90,7 +90,7 @@ export default async function SummaryPage({ searchParams }: PageProps<"/[lang]/r
                       <td className="px-4 py-3 text-right">{row.shift_count}</td>
                       <td className="px-4 py-3 text-right font-medium">{formatDuration(row.worked_seconds)}</td>
                       <td className="px-4 py-3 text-right">{formatDuration(row.waiting_seconds)}</td>
-                      <td className="px-4 py-3 text-xs text-stone-500">{flags.length ? flags.join(" · ") : dash}</td>
+                      <td className="px-4 py-3 text-xs text-slate-500">{flags.length ? flags.join(" · ") : dash}</td>
                     </tr>
                   );
                 })}

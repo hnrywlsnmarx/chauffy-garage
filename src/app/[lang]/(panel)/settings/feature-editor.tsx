@@ -35,8 +35,8 @@ export function FeatureToggleForm({
         disabled={pending}
         className={`rounded-lg px-3 py-1.5 text-sm font-semibold disabled:opacity-60 ${
           enabled
-            ? "border border-stone-300 bg-white text-stone-700 hover:bg-stone-100"
-            : "bg-stone-900 text-white hover:bg-stone-800"
+            ? "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+            : "bg-accent text-on-accent hover:bg-accent-hover"
         }`}
       >
         {pending ? labels.saving : enabled ? labels.hide : labels.show}

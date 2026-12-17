@@ -1,5 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isoWeekday } from "@/lib/format";
+import { datesBetween, isWorkingDay, type WorkdayCalendar } from "@/lib/workdays";
 
 export type AttendanceDay = {
   attendance_id: string;
@@ -118,4 +120,73 @@ export function dayType(day: Pick<AttendanceDay, "holiday_kind" | "is_weekend">)
     return "collective";
   }
   return day.is_weekend ? "weekend" : "working";
+}
+
+export type DayBucket = "regular" | "saturday" | "sundayHoliday";
+
+export const dayBuckets: DayBucket[] = ["regular", "saturday", "sundayHoliday"];
+
+export function dayBucket(day: Pick<AttendanceDay, "holiday_kind" | "is_weekend" | "work_date">): DayBucket {
+  const type = dayType(day);
+  if (type === "national") {
+    return "sundayHoliday";
+  }
+  if (type === "weekend") {
+    return isoWeekday(day.work_date) === 6 ? "saturday" : "sundayHoliday";
+  }
+  return "regular";
+}
+
+export type BucketTotals = Record<
+  DayBucket,
+  { days: number; normalSeconds: number; overtimeSeconds: number }
+>;
+
+export function bucketTotals(days: AttendanceDay[], now: Date): BucketTotals {
+  const totals = Object.fromEntries(
+    dayBuckets.map((bucket) => [bucket, { days: 0, normalSeconds: 0, overtimeSeconds: 0 }]),
+  ) as BucketTotals;
+  for (const day of days) {
+    const total = totals[dayBucket(day)];
+    const worked = runningWorkedSeconds(day, now);
+    total.days += 1;
+    total.normalSeconds += day.normal_seconds ?? Math.min(worked, day.standard_seconds);
+    total.overtimeSeconds += day.overtime_seconds ?? 0;
+  }
+  return totals;
+}
+
+export function restingDays({
+  driverIds,
+  days,
+  from,
+  to,
+  calendar,
+  onLeave,
+  startsBefore,
+}: {
+  driverIds: string[];
+  days: AttendanceDay[];
+  from: string;
+  to: string;
+  calendar: WorkdayCalendar;
+  onLeave: (driverId: string, date: string) => boolean;
+  startsBefore?: (driverId: string) => boolean;
+}): number {
+  let count = 0;
+  for (const driverId of driverIds) {
+    const own = days.filter((day) => day.driver_id === driverId);
+    if (own.length === 0) {
+      continue;
+    }
+    const present = new Set(own.map((day) => day.work_date));
+    const first = own.reduce((min, day) => (day.work_date < min ? day.work_date : min), own[0].work_date);
+    const start = startsBefore?.(driverId) || first < from ? from : first;
+    for (const date of datesBetween(start, to)) {
+      if (isWorkingDay(date, calendar) && !present.has(date) && !onLeave(driverId, date)) {
+        count += 1;
+      }
+    }
+  }
+  return count;
 }

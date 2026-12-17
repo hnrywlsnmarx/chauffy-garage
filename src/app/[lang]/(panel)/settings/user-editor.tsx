@@ -46,7 +46,7 @@ export function UserForm({
         <>
           <input type="hidden" name="role" value="admin" />
           <input type="hidden" name="active" value="on" />
-          <p className="text-sm text-stone-500">{u.selfHint}</p>
+          <p className="text-sm text-slate-500">{u.selfHint}</p>
         </>
       )}
 
@@ -79,7 +79,7 @@ export function UserForm({
         </label>
       </div>
 
-      <label className="flex items-center gap-2 text-sm text-stone-700">
+      <label className="flex items-center gap-2 text-sm text-slate-700">
         <input
           type="checkbox"
           name={isSelf ? undefined : "active"}

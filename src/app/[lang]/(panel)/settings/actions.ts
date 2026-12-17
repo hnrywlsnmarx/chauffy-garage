@@ -40,6 +40,16 @@ export type PolicyValues = {
   note: string;
 };
 
+export type LeaveTypeValues = {
+  code: string;
+  nameEn: string;
+  nameId: string;
+  nameIt: string;
+  offset: string;
+  sort: string;
+  active: boolean;
+};
+
 export type UserValues = {
   role: string;
   active: boolean;
@@ -81,6 +91,7 @@ const holidayKinds = ["national", "collective"];
 const coordinatePattern = /^\s*(-?\d{1,3}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/;
 const normalPattern = /^\s*(\d{1,2})(?::([0-5]\d))?\s*$/;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const leaveCodePattern = /^[a-z][a-z0-9_]{1,39}$/;
 const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function settingsText(formData: FormData) {
@@ -624,6 +635,115 @@ export async function setFeatureEnabled(_prev: DeleteState, formData: FormData):
   const { error } = await supabase.rpc("set_feature_enabled", { p_feature_key: key, p_enabled: enabled });
   if (error) {
     return { error: rpcMessage(error, {}, t) };
+  }
+
+  refresh();
+  return { error: null };
+}
+
+export async function saveLeaveType(
+  _prev: FormState<LeaveTypeValues>,
+  formData: FormData,
+): Promise<FormState<LeaveTypeValues>> {
+  const t = settingsText(formData);
+  const e = t.leaveTypes.errors;
+  const id = String(formData.get("id") ?? "");
+  const values: LeaveTypeValues = {
+    code: String(formData.get("code") ?? ""),
+    nameEn: String(formData.get("name_en") ?? ""),
+    nameId: String(formData.get("name_id") ?? ""),
+    nameIt: String(formData.get("name_it") ?? ""),
+    offset: String(formData.get("offset") ?? ""),
+    sort: String(formData.get("sort") ?? ""),
+    active: id ? formData.get("active") === "on" : true,
+  };
+  const fail = (error: string): FormState<LeaveTypeValues> => ({ error, values, ok: false });
+
+  const code = values.code.trim().toLowerCase();
+  if (!id && !leaveCodePattern.test(code)) {
+    return fail(e.invalid_code);
+  }
+  const names = [values.nameEn, values.nameId, values.nameIt].map((name) => name.trim());
+  if (names.some((name) => name.length < 1 || name.length > 60)) {
+    return fail(e.name);
+  }
+  const offset = Number(values.offset);
+  if (values.offset.trim() === "" || !Number.isInteger(offset) || offset < -30 || offset > 30) {
+    return fail(e.offset_out_of_range);
+  }
+  const sort = values.sort.trim() === "" ? 0 : Number(values.sort);
+  if (!Number.isInteger(sort) || sort < -100000 || sort > 100000) {
+    return fail(e.sort);
+  }
+
+  const supabase = await adminClient();
+  if (!supabase) {
+    return fail(t.errors.notAllowed);
+  }
+
+  const known = {
+    not_allowed: t.errors.notAllowed,
+    missing_argument: e.missing_argument,
+    offset_out_of_range: e.offset_out_of_range,
+    invalid_code: e.invalid_code,
+    duplicate_code: e.duplicate_code,
+    not_found: e.not_found,
+  };
+  const { error } = id
+    ? await supabase.rpc("update_leave_type", {
+        p_leave_type_id: id,
+        p_name_en: names[0],
+        p_name_id: names[1],
+        p_name_it: names[2],
+        p_earliest_start_offset_days: offset,
+        p_sort_order: sort,
+        p_is_active: values.active,
+      })
+    : await supabase.rpc("add_leave_type", {
+        p_code: code,
+        p_name_en: names[0],
+        p_name_id: names[1],
+        p_name_it: names[2],
+        p_earliest_start_offset_days: offset,
+        p_sort_order: sort,
+      });
+
+  if (error) {
+    return fail(rpcMessage(error, known, t));
+  }
+
+  refresh();
+  return { error: null, values: null, ok: true };
+}
+
+export async function setLeaveRequirements(_prev: DeleteState, formData: FormData): Promise<DeleteState> {
+  const t = settingsText(formData);
+  const e = t.leaveTypes.errors;
+  const id = String(formData.get("id") ?? "");
+  const reasonRequired = formData.get("reason_required") === "true";
+  const attachmentRequired = formData.get("attachment_required") === "true";
+  if (!id) {
+    return { error: e.not_found };
+  }
+
+  const supabase = await adminClient();
+  if (!supabase) {
+    return { error: t.errors.notAllowed };
+  }
+
+  const { error } = await supabase.rpc("set_leave_type_requirements", {
+    p_leave_type_id: id,
+    p_reason_required: reasonRequired,
+    p_attachment_required: attachmentRequired,
+  });
+  if (error) {
+    return {
+      error: rpcMessage(
+        error,
+        { not_allowed: t.errors.notAllowed, missing_argument: e.missing_argument, not_found: e.not_found },
+        t,
+      ),
+    };
   }
 
   refresh();

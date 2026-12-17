@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { Logo } from "@/components/logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { localePath } from "@/i18n/config";
 import { currentLocale, getDictionary } from "@/i18n/dictionary";
 import { LoginForm } from "./login-form";
@@ -14,15 +15,18 @@ export default async function LoginPage({ searchParams }: PageProps<"/[lang]/log
   const locale = await currentLocale();
   const t = getDictionary(locale);
   return (
-    <main className="flex min-h-full flex-1 items-center justify-center bg-stone-100 px-4">
+    <main className="flex min-h-full flex-1 items-center justify-center bg-slate-100 px-4">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex items-center justify-between">
           <Logo />
-          <LanguageSwitcher current={locale} label={t.language.label} names={t.language.names} />
+          <div className="flex items-center gap-1">
+            <ThemeToggle labels={{ dark: t.common.darkMode, light: t.common.lightMode }} />
+            <LanguageSwitcher current={locale} label={t.language.label} names={t.language.names} />
+          </div>
         </div>
-        <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-          <h1 className="text-lg font-semibold text-stone-900">{t.login.title}</h1>
-          <p className="mb-6 mt-1 text-sm text-stone-500">{t.login.subtitle}</p>
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h1 className="text-lg font-semibold text-slate-900">{t.login.title}</h1>
+          <p className="mb-6 mt-1 text-sm text-slate-500">{t.login.subtitle}</p>
           <Suspense fallback={<div className="h-52" />}>
             <LoginFormWithNext searchParams={searchParams} fallback={localePath(locale, "/dashboard")} />
           </Suspense>
