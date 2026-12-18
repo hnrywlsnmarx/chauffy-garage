@@ -75,6 +75,9 @@ export const en = {
     cards: {
       groups: { attendance: "Attendance", hours: "Working hours", overtime: "Overtime", overall: "Overall", leaveResting: "Leave & resting" },
       buckets: { regular: "Regular day", saturday: "Saturday", sundayHoliday: "Sunday / public holiday" },
+      overtimeRegularSaturday: "Overtime (regular day + Saturday)",
+      overtimeTotal: "Total overtime",
+      workedWithOvertime: "Working hours + overtime",
       resting: "Resting",
       restingNote: "Working days without attendance or leave, up to yesterday",
       leave: "Leave",

@@ -265,7 +265,7 @@ export default async function DashboardPage({
   const bucketItem = (bucket: DayBucket, value: string | null): StatItem => ({
     key: bucket,
     label: d.cards.buckets[bucket],
-    dot: bucketDot[bucket],
+    dots: [bucketDot[bucket]],
     value,
   });
 
@@ -401,12 +401,26 @@ export default async function DashboardPage({
             <StatGroup
               title={d.cards.groups.overtime}
               note={fromAttendance}
-              items={dayBuckets.map((bucket) =>
+              items={[
+                {
+                  key: "regularSaturday",
+                  label: d.cards.overtimeRegularSaturday,
+                  dots: [bucketDot.regular, bucketDot.saturday],
+                  value: formatDuration(
+                    buckets.regular.overtimeSeconds +
+                      buckets.saturday.overtimeSeconds
+                  ),
+                },
                 bucketItem(
-                  bucket,
-                  formatDuration(buckets[bucket].overtimeSeconds)
-                )
-              )}
+                  "sundayHoliday",
+                  formatDuration(buckets.sundayHoliday.overtimeSeconds)
+                ),
+                {
+                  key: "total",
+                  label: d.cards.overtimeTotal,
+                  value: formatDuration(overtimeMonth),
+                },
+              ]}
             />
             <StatGroup
               title={d.cards.groups.overall}
@@ -414,13 +428,8 @@ export default async function DashboardPage({
               items={[
                 {
                   key: "worked",
-                  label: d.cards.groups.hours,
+                  label: d.cards.workedWithOvertime,
                   value: formatDuration(worked(attendanceDays)),
-                },
-                {
-                  key: "overtime",
-                  label: d.cards.groups.overtime,
-                  value: formatDuration(overtimeMonth),
                 },
               ]}
             />
@@ -661,7 +670,7 @@ type StatItem = {
   key: string;
   label: string;
   value: string | null;
-  dot?: string;
+  dots?: string[];
   hint?: string;
 };
 
@@ -692,12 +701,13 @@ function StatGroup({
         {items.map((item) => (
           <div key={item.key} className="rounded-xl bg-slate-50 p-4">
             <p className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-slate-500">
-              {item.dot && (
+              {item.dots?.map((dot) => (
                 <span
+                  key={dot}
                   aria-hidden="true"
-                  className={`size-2 shrink-0 rounded-full ${item.dot}`}
+                  className={`size-2 shrink-0 rounded-full ${dot}`}
                 />
-              )}
+              ))}
               {item.label}
             </p>
             <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900">

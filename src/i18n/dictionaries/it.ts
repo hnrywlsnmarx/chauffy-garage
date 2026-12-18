@@ -77,6 +77,9 @@ export const it: Dictionary = {
     cards: {
       groups: { attendance: "Presenze", hours: "Ore di lavoro", overtime: "Straordinario", overall: "Complessivo", leaveResting: "Ferie e riposo" },
       buckets: { regular: "Giorno feriale", saturday: "Sabato", sundayHoliday: "Domenica / festivi" },
+      overtimeRegularSaturday: "Straordinario (feriale + sabato)",
+      overtimeTotal: "Straordinario totale",
+      workedWithOvertime: "Ore di lavoro + straordinario",
       resting: "Riposo",
       restingNote: "Giorni lavorativi senza presenza né ferie, fino a ieri",
       leave: "Ferie",

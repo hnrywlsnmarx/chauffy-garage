@@ -77,6 +77,9 @@ export const id: Dictionary = {
     cards: {
       groups: { attendance: "Absensi", hours: "Jam kerja", overtime: "Overtime", overall: "Keseluruhan", leaveResting: "Cuti & istirahat" },
       buckets: { regular: "Hari biasa", saturday: "Sabtu", sundayHoliday: "Minggu / libur nasional" },
+      overtimeRegularSaturday: "Overtime (hari biasa + Sabtu)",
+      overtimeTotal: "Total overtime",
+      workedWithOvertime: "Jam kerja + overtime",
       resting: "Istirahat",
       restingNote: "Hari kerja tanpa absen dan tanpa cuti, sampai kemarin",
       leave: "Cuti",
