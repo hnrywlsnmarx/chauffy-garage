@@ -13,7 +13,7 @@ import {
   elapsedSeconds,
   fetchAttendanceDays,
   newestFirst,
-  restingDays,
+  fetchStandBy,
   runningWorkedSeconds,
   type AttendanceDay,
   type DayBucket,
@@ -221,23 +221,26 @@ export default async function DashboardPage({
   const attendedOn = new Set(
     recentDays.map((day) => `${day.driver_id}:${day.work_date}`)
   );
-  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-  const resting = restingDays({
-    driverIds: drivers.data.map((driver) => driver.id),
-    days: recentDays,
-    from: month.from,
-    to: yesterday,
-    calendar,
-    onLeave: (driverId, date) => isOnLeave(leaves, driverId, date),
-  });
+  const activeDrivers = new Set(drivers.data.map((driver) => driver.id));
+  const standBy = showAttendance
+    ? (
+        await fetchStandBy(supabase, {
+          range: { from: recentFrom < month.from ? recentFrom : month.from, to: today },
+          today,
+          days: recentDays,
+          calendar,
+          onLeave: (driverId, date) => isOnLeave(leaves, driverId, date),
+        })
+      ).filter((day) => activeDrivers.has(day.driver_id))
+    : [];
+  const resting = standBy.filter((day) => day.work_date >= month.from).length;
   const attended = (driverId: string, date: string) => attendedOn.has(`${driverId}:${date}`);
   const leaveDays = expandLeaveDays({ leaves, range: month, calendar, locale, attended }).length;
   const attendance = paginate(
     mergeEntries(
       newestFirst(recentDays),
       expandLeaveDays({ leaves, range: { from: recentFrom, to: leaveUntil }, calendar, locale, attended }),
+      standBy,
     ),
     requestedPage,
     attendancePageSize
@@ -486,6 +489,7 @@ export default async function DashboardPage({
                 <AttendanceTable
                   rows={attendance.rows.flatMap((entry) => (entry.kind === "attendance" ? [entry.row] : []))}
                   leaves={attendance.rows.flatMap((entry) => (entry.kind === "leave" ? [entry.row] : []))}
+                  standBy={attendance.rows.flatMap((entry) => (entry.kind === "standBy" ? [entry.row] : []))}
                   locale={locale}
                   t={t}
                 />

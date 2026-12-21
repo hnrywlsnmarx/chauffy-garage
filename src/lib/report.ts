@@ -2,7 +2,7 @@ import "server-only";
 import ExcelJS from "exceljs";
 import { timeZone, type Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/en";
-import { dayType, newestFirst, type AttendanceDay } from "@/lib/attendance";
+import { dayType, newestFirst, type AttendanceDay, type StandByDay } from "@/lib/attendance";
 import type { LeaveDay } from "@/lib/leave";
 import { formatDate, formatMonth, formatTime, formatWeekday, isoWeekday } from "@/lib/format";
 import type { MonthRange } from "@/lib/month";
@@ -43,6 +43,7 @@ export type AttendanceReportInput = {
   t: Dictionary;
   days: AttendanceDay[];
   leaves: LeaveDay[];
+  standBy: StandByDay[];
   generatedAt: Date;
 };
 
@@ -80,6 +81,7 @@ const color = {
   national: "FFF4CCCC",
   collective: "FFFFF2CC",
   leave: "FFE4DFEC",
+  standBy: "FFD5F2EE",
 };
 
 const thin: Partial<ExcelJS.Border> = { style: "thin", color: { argb: color.grid } };
@@ -371,9 +373,14 @@ export async function buildAttendanceReport(input: AttendanceReportInput): Promi
     cell.border = grid;
   }
 
-  const attendanceRows: ({ kind: "attendance"; day: AttendanceDay } | { kind: "leave"; day: LeaveDay })[] = [
+  const attendanceRows: (
+    | { kind: "attendance"; day: AttendanceDay }
+    | { kind: "leave"; day: LeaveDay }
+    | { kind: "standBy"; day: StandByDay }
+  )[] = [
     ...newestFirst(input.days).map((day) => ({ kind: "attendance" as const, day })),
     ...input.leaves.map((day) => ({ kind: "leave" as const, day })),
+    ...input.standBy.map((day) => ({ kind: "standBy" as const, day })),
   ];
   const rows = attendanceRows
     .map((entry, index) => ({ entry, index }))
@@ -381,14 +388,18 @@ export async function buildAttendanceReport(input: AttendanceReportInput): Promi
     .map(({ entry }) => entry);
   rows.forEach((entry, index) => {
     const row = sheet.getRow(index + 2);
-    if (entry.kind === "leave") {
-      const leave = entry.day;
+    if (entry.kind === "leave" || entry.kind === "standBy") {
+      const other = entry.day;
+      const note =
+        entry.kind === "leave"
+          ? `${a.leave} · ${entry.day.type_name}`
+          : `${a.standBy} · ${entry.day.marked ? a.standByMarked : a.standByAuto}`;
       row.values = [
-        new Date(`${leave.work_date}T00:00:00Z`),
-        formatWeekday(isoWeekday(leave.work_date), locale),
-        leave.driver_name,
+        new Date(`${other.work_date}T00:00:00Z`),
+        formatWeekday(isoWeekday(other.work_date), locale),
+        other.driver_name,
         ...Array.from({ length: count - 4 }, () => null),
-        `${a.leave} · ${leave.type_name}`,
+        note,
       ];
       for (let column = 1; column <= count; column += 1) {
         const spec = columns[column - 1];
@@ -398,7 +409,7 @@ export async function buildAttendanceReport(input: AttendanceReportInput): Promi
         if (spec.numFmt) {
           cell.numFmt = spec.numFmt;
         }
-        cell.fill = fill(color.leave);
+        cell.fill = fill(entry.kind === "leave" ? color.leave : color.standBy);
       }
       return;
     }
@@ -446,6 +457,7 @@ export async function buildAttendanceReport(input: AttendanceReportInput): Promi
     [3, color.collective, t.report.collective],
     [4, color.national, t.report.national],
     [5, color.leave, a.leave],
+    [6, color.standBy, a.standBy],
   ];
   for (const [column, tone, label] of legend) {
     const cell = sheet.getCell(legendRow, column);

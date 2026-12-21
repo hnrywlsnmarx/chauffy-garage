@@ -128,6 +128,9 @@ export const en = {
     offline: "Offline",
     weekend: "Weekend",
     leave: "Leave",
+    standBy: "Stand by",
+    standByMarked: "Marked by driver",
+    standByAuto: "No attendance or leave",
     dayTypes: {
       weekend: "Weekend",
       collective: "Collective leave",

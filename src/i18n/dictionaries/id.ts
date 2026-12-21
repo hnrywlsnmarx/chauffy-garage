@@ -130,6 +130,9 @@ export const id: Dictionary = {
     offline: "Offline",
     weekend: "Akhir pekan",
     leave: "Cuti",
+    standBy: "Stand by",
+    standByMarked: "Ditandai driver",
+    standByAuto: "Tanpa absen atau cuti",
     dayTypes: {
       weekend: "Akhir pekan",
       collective: "Cuti bersama",

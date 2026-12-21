@@ -11,7 +11,7 @@ import {
   dayBuckets,
   fetchAttendanceDays,
   newestFirst,
-  restingDays,
+  fetchStandBy,
   type DayBucket,
 } from "@/lib/attendance";
 import { formatDecimalHours, formatDuration, formatMonth } from "@/lib/format";
@@ -39,7 +39,7 @@ export default async function AttendanceSummaryPage({ searchParams }: PageProps<
   await io();
   const now = new Date();
   const month = resolveMonth((await searchParams).month, now);
-  const yesterday = new Date(Date.parse(`${currentDateValue(now)}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const today = currentDateValue(now);
   const supabase = await createClient();
   const [days, leaves, policies, holidays] = await Promise.all([
     fetchAttendanceDays(supabase, { from: month.from, to: month.to }),
@@ -66,37 +66,20 @@ export default async function AttendanceSummaryPage({ searchParams }: PageProps<
   });
   const totals = attendanceTotals(days);
   const leaveCount = (driverId: string) => leaveDays.filter((day) => day.driver_id === driverId).length;
-  const earlier = await Promise.all(
-    totals.map(async (total) => {
-      const { data, error } = await supabase
-        .from("attendance_log")
-        .select("driver_id")
-        .eq("driver_id", total.driver_id)
-        .lt("work_date", month.from)
-        .limit(1);
-      if (error) {
-        throw new Error(`attendance_log failed: ${error.message}`);
-      }
-      return data.length > 0 ? total.driver_id : null;
-    }),
-  );
-  const startedBefore = new Set(earlier.filter((id): id is string => id !== null));
-  const restingTo = yesterday < month.to ? yesterday : month.to;
-  const breakdown = (driverId: string) => {
-    const own = days.filter((day) => day.driver_id === driverId);
-    return {
-      buckets: bucketTotals(own, now),
-      resting: restingDays({
-        driverIds: [driverId],
-        days: own,
-        from: month.from,
-        to: restingTo,
-        calendar,
-        onLeave: (id, date) => isOnLeave(leaves, id, date),
-        startsBefore: (id) => startedBefore.has(id),
-      }),
-    };
-  };
+  const standBy = await fetchStandBy(supabase, {
+    range: month,
+    today,
+    days,
+    calendar,
+    onLeave: (driverId, date) => isOnLeave(leaves, driverId, date),
+  });
+  const breakdown = (driverId: string) => ({
+    buckets: bucketTotals(
+      days.filter((day) => day.driver_id === driverId),
+      now,
+    ),
+    resting: standBy.filter((day) => day.driver_id === driverId).length,
+  });
   const g = t.dashboard.cards;
   const exportHref = `${localePath(locale, "/attendance/summary/export")}?month=${month.value}`;
 
@@ -106,7 +89,7 @@ export default async function AttendanceSummaryPage({ searchParams }: PageProps<
         <PageHeader title={s.title} description={s.description} />
         <div className="flex items-end gap-2">
           <MonthFilter value={month.value} label={t.common.month} submit={t.common.show} />
-          {days.length + leaveDays.length > 0 && (
+          {days.length + leaveDays.length + standBy.length > 0 && (
             <a
               href={exportHref}
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
@@ -117,7 +100,7 @@ export default async function AttendanceSummaryPage({ searchParams }: PageProps<
         </div>
       </div>
 
-      {days.length + leaveDays.length === 0 ? (
+      {days.length + leaveDays.length + standBy.length === 0 ? (
         <EmptyState>{s.none}</EmptyState>
       ) : (
         <div className="space-y-6">
@@ -190,7 +173,7 @@ export default async function AttendanceSummaryPage({ searchParams }: PageProps<
             </div>
           </section>
 
-          <AttendanceTable rows={newestFirst(days)} leaves={leaveDays} locale={locale} t={t} />
+          <AttendanceTable rows={newestFirst(days)} leaves={leaveDays} standBy={standBy} locale={locale} t={t} />
         </div>
       )}
     </>

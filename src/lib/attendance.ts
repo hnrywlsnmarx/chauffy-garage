@@ -156,15 +156,38 @@ export function bucketTotals(days: AttendanceDay[], now: Date): BucketTotals {
   return totals;
 }
 
-export function restingDays({
-  driverIds,
-  days,
-  from,
-  to,
-  calendar,
-  onLeave,
-  startsBefore,
-}: {
+export type RestDay = { driver_id: string; driver_name: string; rest_date: string };
+
+export type StandByDay = {
+  key: string;
+  driver_id: string;
+  driver_name: string;
+  work_date: string;
+  marked: boolean;
+};
+
+export async function fetchRestDays(
+  supabase: SupabaseClient,
+  range: { from: string; to: string },
+): Promise<RestDay[]> {
+  const { data, error } = await supabase
+    .from("rest_days")
+    .select("driver_id, rest_date, driver:profiles!rest_days_driver_id_fkey(full_name)")
+    .eq("status", "active")
+    .gte("rest_date", range.from)
+    .lte("rest_date", range.to)
+    .returns<{ driver_id: string; rest_date: string; driver: { full_name: string } | null }[]>();
+  if (error) {
+    throw new Error(`rest_days failed: ${error.message}`);
+  }
+  return data.map((row) => ({
+    driver_id: row.driver_id,
+    driver_name: row.driver?.full_name ?? "",
+    rest_date: row.rest_date,
+  }));
+}
+
+type StandByInput = {
   driverIds: string[];
   days: AttendanceDay[];
   from: string;
@@ -172,21 +195,95 @@ export function restingDays({
   calendar: WorkdayCalendar;
   onLeave: (driverId: string, date: string) => boolean;
   startsBefore?: (driverId: string) => boolean;
-}): number {
-  let count = 0;
+  rested?: RestDay[];
+  restedTo?: string;
+};
+
+function standByDays({
+  driverIds,
+  days,
+  from,
+  to,
+  calendar,
+  onLeave,
+  startsBefore,
+  rested = [],
+  restedTo,
+}: StandByInput): StandByDay[] {
+  const restedUntil = restedTo ?? to;
+  const result: StandByDay[] = [];
   for (const driverId of driverIds) {
     const own = days.filter((day) => day.driver_id === driverId);
-    if (own.length === 0) {
-      continue;
-    }
     const present = new Set(own.map((day) => day.work_date));
-    const first = own.reduce((min, day) => (day.work_date < min ? day.work_date : min), own[0].work_date);
-    const start = startsBefore?.(driverId) || first < from ? from : first;
-    for (const date of datesBetween(start, to)) {
-      if (isWorkingDay(date, calendar) && !present.has(date) && !onLeave(driverId, date)) {
-        count += 1;
+    const marks = rested.filter(
+      (rest) =>
+        rest.driver_id === driverId &&
+        rest.rest_date >= from &&
+        rest.rest_date <= restedUntil &&
+        !present.has(rest.rest_date) &&
+        !onLeave(driverId, rest.rest_date),
+    );
+    const driverName = own[0]?.driver_name ?? marks[0]?.driver_name ?? "";
+    const dates = new Map<string, boolean>(marks.map((rest) => [rest.rest_date, true]));
+    if (own.length > 0) {
+      const first = own.reduce((min, day) => (day.work_date < min ? day.work_date : min), own[0].work_date);
+      const start = startsBefore?.(driverId) || first < from ? from : first;
+      for (const date of datesBetween(start, to)) {
+        if (!dates.has(date) && isWorkingDay(date, calendar) && !present.has(date) && !onLeave(driverId, date)) {
+          dates.set(date, false);
+        }
       }
     }
+    for (const [date, marked] of dates) {
+      result.push({ key: `${driverId}:${date}`, driver_id: driverId, driver_name: driverName, work_date: date, marked });
+    }
   }
-  return count;
+  return result;
+}
+
+export async function fetchStandBy(
+  supabase: SupabaseClient,
+  {
+    range,
+    today,
+    days,
+    calendar,
+    onLeave,
+  }: {
+    range: { from: string; to: string };
+    today: string;
+    days: AttendanceDay[];
+    calendar: WorkdayCalendar;
+    onLeave: (driverId: string, date: string) => boolean;
+  },
+): Promise<StandByDay[]> {
+  const rested = await fetchRestDays(supabase, range);
+  const withAttendance = [...new Set(days.map((day) => day.driver_id))];
+  const earlier = await Promise.all(
+    withAttendance.map(async (driverId) => {
+      const { data, error } = await supabase
+        .from("attendance_log")
+        .select("driver_id")
+        .eq("driver_id", driverId)
+        .lt("work_date", range.from)
+        .limit(1);
+      if (error) {
+        throw new Error(`attendance_log failed: ${error.message}`);
+      }
+      return data.length > 0 ? driverId : null;
+    }),
+  );
+  const startedBefore = new Set(earlier.filter((id): id is string => id !== null));
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  return standByDays({
+    driverIds: [...new Set([...withAttendance, ...rested.map((rest) => rest.driver_id)])],
+    days,
+    from: range.from,
+    to: yesterday < range.to ? yesterday : range.to,
+    calendar,
+    onLeave,
+    startsBefore: (driverId) => startedBefore.has(driverId),
+    rested,
+    restedTo: today < range.to ? today : range.to,
+  });
 }

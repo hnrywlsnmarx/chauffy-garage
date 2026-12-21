@@ -130,6 +130,9 @@ export const it: Dictionary = {
     offline: "Offline",
     weekend: "Fine settimana",
     leave: "Ferie",
+    standBy: "Stand by",
+    standByMarked: "Segnato dall'autista",
+    standByAuto: "Nessuna presenza o ferie",
     dayTypes: {
       weekend: "Fine settimana",
       collective: "Ferie collettive",

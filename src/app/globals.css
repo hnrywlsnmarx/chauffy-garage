@@ -81,6 +81,11 @@
   --color-violet-200: oklch(43.2% 0.232 292.759 / 0.7);
   --color-violet-700: oklch(81.1% 0.111 293.571);
 
+  --color-teal-50: oklch(27.7% 0.046 192.524 / 0.55);
+  --color-teal-100: oklch(38.6% 0.063 188.416 / 0.6);
+  --color-teal-200: oklch(43.7% 0.078 188.216 / 0.7);
+  --color-teal-700: oklch(85.5% 0.138 181.071);
+
   --color-orange-50: oklch(26.6% 0.079 36.259 / 0.55);
   --color-orange-700: oklch(83.7% 0.128 66.29);
 }
