@@ -131,7 +131,7 @@ export const it: Dictionary = {
     weekend: "Fine settimana",
     leave: "Ferie",
     standBy: "Stand by",
-    standByMarked: "Segnato dall'autista",
+    standByMarkedAt: "Segnato dall'autista alle {time}, {date}",
     standByAuto: "Nessuna presenza o ferie",
     dayTypes: {
       weekend: "Fine settimana",

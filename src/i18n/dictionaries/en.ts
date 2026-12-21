@@ -129,7 +129,7 @@ export const en = {
     weekend: "Weekend",
     leave: "Leave",
     standBy: "Stand by",
-    standByMarked: "Marked by driver",
+    standByMarkedAt: "Marked by driver at {time}, {date}",
     standByAuto: "No attendance or leave",
     dayTypes: {
       weekend: "Weekend",

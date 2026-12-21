@@ -2,7 +2,7 @@ import "server-only";
 import ExcelJS from "exceljs";
 import { timeZone, type Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/en";
-import { dayType, newestFirst, type AttendanceDay, type StandByDay } from "@/lib/attendance";
+import { dayType, newestFirst, standByNote, type AttendanceDay, type StandByDay } from "@/lib/attendance";
 import type { LeaveDay } from "@/lib/leave";
 import { formatDate, formatMonth, formatTime, formatWeekday, isoWeekday } from "@/lib/format";
 import type { MonthRange } from "@/lib/month";
@@ -393,7 +393,7 @@ export async function buildAttendanceReport(input: AttendanceReportInput): Promi
       const note =
         entry.kind === "leave"
           ? `${a.leave} · ${entry.day.type_name}`
-          : `${a.standBy} · ${entry.day.marked ? a.standByMarked : a.standByAuto}`;
+          : `${a.standBy} · ${standByNote(entry.day, t, locale)}`;
       row.values = [
         new Date(`${other.work_date}T00:00:00Z`),
         formatWeekday(isoWeekday(other.work_date), locale),

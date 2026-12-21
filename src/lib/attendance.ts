@@ -1,6 +1,9 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isoWeekday } from "@/lib/format";
+import type { Locale } from "@/i18n/config";
+import type { Dictionary } from "@/i18n/dictionaries/en";
+import { formatDate, formatTime, isoWeekday } from "@/lib/format";
+import { currentDateValue } from "@/lib/month";
 import { datesBetween, isWorkingDay, type WorkdayCalendar } from "@/lib/workdays";
 
 export type AttendanceDay = {
@@ -156,14 +159,14 @@ export function bucketTotals(days: AttendanceDay[], now: Date): BucketTotals {
   return totals;
 }
 
-export type RestDay = { driver_id: string; driver_name: string; rest_date: string };
+export type RestDay = { driver_id: string; driver_name: string; rest_date: string; rested_at: string };
 
 export type StandByDay = {
   key: string;
   driver_id: string;
   driver_name: string;
   work_date: string;
-  marked: boolean;
+  marked_at: string | null;
 };
 
 export async function fetchRestDays(
@@ -172,11 +175,11 @@ export async function fetchRestDays(
 ): Promise<RestDay[]> {
   const { data, error } = await supabase
     .from("rest_days")
-    .select("driver_id, rest_date, driver:profiles!rest_days_driver_id_fkey(full_name)")
+    .select("driver_id, rest_date, rested_at, driver:profiles!rest_days_driver_id_fkey(full_name)")
     .eq("status", "active")
     .gte("rest_date", range.from)
     .lte("rest_date", range.to)
-    .returns<{ driver_id: string; rest_date: string; driver: { full_name: string } | null }[]>();
+    .returns<{ driver_id: string; rest_date: string; rested_at: string; driver: { full_name: string } | null }[]>();
   if (error) {
     throw new Error(`rest_days failed: ${error.message}`);
   }
@@ -184,6 +187,7 @@ export async function fetchRestDays(
     driver_id: row.driver_id,
     driver_name: row.driver?.full_name ?? "",
     rest_date: row.rest_date,
+    rested_at: row.rested_at,
   }));
 }
 
@@ -224,18 +228,24 @@ function standByDays({
         !onLeave(driverId, rest.rest_date),
     );
     const driverName = own[0]?.driver_name ?? marks[0]?.driver_name ?? "";
-    const dates = new Map<string, boolean>(marks.map((rest) => [rest.rest_date, true]));
+    const dates = new Map<string, string | null>(marks.map((rest) => [rest.rest_date, rest.rested_at]));
     if (own.length > 0) {
       const first = own.reduce((min, day) => (day.work_date < min ? day.work_date : min), own[0].work_date);
       const start = startsBefore?.(driverId) || first < from ? from : first;
       for (const date of datesBetween(start, to)) {
         if (!dates.has(date) && isWorkingDay(date, calendar) && !present.has(date) && !onLeave(driverId, date)) {
-          dates.set(date, false);
+          dates.set(date, null);
         }
       }
     }
-    for (const [date, marked] of dates) {
-      result.push({ key: `${driverId}:${date}`, driver_id: driverId, driver_name: driverName, work_date: date, marked });
+    for (const [date, markedAt] of dates) {
+      result.push({
+        key: `${driverId}:${date}`,
+        driver_id: driverId,
+        driver_name: driverName,
+        work_date: date,
+        marked_at: markedAt,
+      });
     }
   }
   return result;
@@ -286,4 +296,13 @@ export async function fetchStandBy(
     rested,
     restedTo: today < range.to ? today : range.to,
   });
+}
+
+export function standByNote(day: StandByDay, t: Dictionary, locale: Locale): string {
+  if (!day.marked_at) {
+    return t.attendance.standByAuto;
+  }
+  return t.attendance.standByMarkedAt
+    .replace("{time}", formatTime(day.marked_at, locale) ?? "")
+    .replace("{date}", formatDate(currentDateValue(new Date(day.marked_at)), locale));
 }

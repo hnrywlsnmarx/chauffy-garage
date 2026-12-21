@@ -1,6 +1,6 @@
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/en";
-import { dayType, type AttendanceDay, type DayType, type StandByDay } from "@/lib/attendance";
+import { dayType, standByNote, type AttendanceDay, type DayType, type StandByDay } from "@/lib/attendance";
 import type { LeaveDay } from "@/lib/leave";
 import { formatDate, formatDecimalHours, formatDuration, formatTime, formatWeekday, isoWeekday } from "@/lib/format";
 
@@ -97,7 +97,7 @@ export function AttendanceTable({
                     <td className="whitespace-nowrap px-4 py-3">{formatWeekday(isoWeekday(row.work_date), locale)}</td>
                     <td className="whitespace-nowrap px-4 py-3">{row.driver_name}</td>
                     <td colSpan={7} className="px-4 py-3 text-slate-600">
-                      {row.marked ? a.standByMarked : a.standByAuto}
+                      {standByNote(row, t, locale)}
                     </td>
                     <td className="px-4 py-3">
                       <span className={`${badge} bg-teal-100 text-teal-700`}>{a.standBy}</span>
