@@ -324,6 +324,23 @@ export const it: Dictionary = {
       notAllowed: "Solo un amministratore può modificarlo.",
       failed: "Salvataggio non riuscito. Riprova.",
     },
+    appRelease: {
+      title: "Versione app",
+      description: "Obbliga autisti e direttore a usare l'ultima app Chauffy. Le versioni sotto la build minima non possono più registrare entrata o uscita, iniziare viaggi, chiedere il prelievo, chiedere ferie o segnare stand by, e dalla build 7 l'app mostra una schermata di aggiornamento con il link.",
+      notBlocking: "Nessuna versione bloccata",
+      blocking: "Blocca le build sotto {build}",
+      updatedAt: "Ultima modifica {date}",
+      minBuild: "Build minima",
+      minBuildHint: "Il numero dopo + in pubspec.yaml (1.1.5+7 → 7). 0 = nessuna versione bloccata.",
+      downloadUrl: "Link download APK",
+      downloadUrlHint: "Aperto dal pulsante Scarica aggiornamento. Deve iniziare con https://. Obbligatorio se la build minima è sopra 0.",
+      warning: "Carica prima il nuovo APK al link, poi alza la build minima. Il pannello non viene mai bloccato.",
+      errors: {
+        build: "La build minima deve essere un numero intero da 0 a 1000000.",
+        url: "Il link deve essere un indirizzo completo che inizia con https://.",
+        urlRequired: "Inserisci il link prima di alzare la build minima.",
+      },
+    },
     features: {
       title: "Funzioni dell'app",
       description: "Mostra o nascondi le funzioni nell'app Chauffy per tutti. Un viaggio o una presenza già in corso si può comunque concludere.",

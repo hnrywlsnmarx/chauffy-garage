@@ -17,6 +17,7 @@ import { canEdit } from "@/lib/staff";
 import { createClient } from "@/lib/supabase/server";
 import { deleteHoliday, deletePlace, deletePolicy } from "./actions";
 import { ConfirmDeleteForm } from "./form-ui";
+import { AppReleaseForm } from "./app-release-editor";
 import { FeatureToggleForm } from "./feature-editor";
 import { HolidayForm, HolidayImport } from "./holiday-editor";
 import { MenuToggleForm } from "./menu-editor";
@@ -31,6 +32,12 @@ type HolidayRow = {
   holiday_date: string;
   name: string;
   kind: "national" | "collective";
+};
+
+type AppRelease = {
+  min_build_number: number;
+  download_url: string | null;
+  updated_at: string;
 };
 
 const roleOrder: Record<AppRole, number> = { admin: 0, director: 1, driver: 2 };
@@ -59,7 +66,7 @@ export default async function SettingsPage() {
   const today = currentDateValue(new Date());
 
   const supabase = await createClient();
-  const [policies, profiles, places, holidays, features, leaveTypes] = await Promise.all([
+  const [policies, profiles, places, holidays, features, leaveTypes, release] = await Promise.all([
     fetchPolicyBook(supabase),
     supabase
       .from("profiles")
@@ -86,6 +93,10 @@ export default async function SettingsPage() {
       .order("sort_order")
       .order("created_at")
       .returns<LeaveType[]>(),
+    supabase
+      .from("app_release")
+      .select("min_build_number, download_url, updated_at")
+      .maybeSingle<AppRelease>(),
   ]);
 
   if (profiles.error) {
@@ -102,6 +113,9 @@ export default async function SettingsPage() {
   }
   if (leaveTypes.error) {
     throw new Error(`leave_types failed: ${leaveTypes.error.message}`);
+  }
+  if (release.error) {
+    throw new Error(`app_release failed: ${release.error.message}`);
   }
   const enabledFeatures = Object.fromEntries(
     appFeatures.map((feature) => [
@@ -125,6 +139,7 @@ export default async function SettingsPage() {
         <PlacesSection rows={places.data} locale={locale} t={t} />
         <MenusSection visibility={visibility} locale={locale} t={t} />
         <FeaturesSection enabled={enabledFeatures} locale={locale} t={t} />
+        <AppReleaseSection release={release.data} locale={locale} t={t} />
       </div>
     </>
   );
@@ -482,6 +497,42 @@ function FeaturesSection({
           </li>
         ))}
       </ul>
+    </Section>
+  );
+}
+
+function AppReleaseSection({
+  release,
+  locale,
+  t,
+}: {
+  release: AppRelease | null;
+  locale: Locale;
+  t: Dictionary;
+}) {
+  const labels = t.settings.appRelease;
+  const minBuild = release?.min_build_number ?? 0;
+
+  return (
+    <Section title={labels.title} description={labels.description}>
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <Badge tone={minBuild > 0 ? "upcoming" : "inactive"}>
+            {minBuild > 0 ? labels.blocking.replace("{build}", String(minBuild)) : labels.notBlocking}
+          </Badge>
+          {release && (
+            <span className="text-xs text-slate-500">
+              {labels.updatedAt.replace("{date}", formatDate(currentDateValue(new Date(release.updated_at)), locale))}
+            </span>
+          )}
+        </div>
+        <AppReleaseForm
+          locale={locale}
+          labels={t.settings}
+          current={{ minBuild, downloadUrl: release?.download_url ?? null }}
+        />
+        <p className="text-xs text-slate-500">{labels.warning}</p>
+      </div>
     </Section>
   );
 }

@@ -322,6 +322,23 @@ export const en = {
       notAllowed: "Only an admin can change this.",
       failed: "Saving failed. Please try again.",
     },
+    appRelease: {
+      title: "App version",
+      description: "Make drivers and the director use the latest Chauffy app. Versions below the minimum build can no longer clock in or out, start trips, request pickup, request leave or mark stand by, and from build 7 the app shows an update screen with the download link.",
+      notBlocking: "Not blocking any version",
+      blocking: "Blocking builds below {build}",
+      updatedAt: "Last changed {date}",
+      minBuild: "Minimum build",
+      minBuildHint: "The number after + in pubspec.yaml (1.1.5+7 → 7). 0 = no version is blocked.",
+      downloadUrl: "APK download link",
+      downloadUrlHint: "Opened by the Download update button. Must start with https://. Required when the minimum is above 0.",
+      warning: "Upload the new APK to the link first, then raise the minimum. The panel itself is never blocked.",
+      errors: {
+        build: "Minimum build must be a whole number from 0 to 1000000.",
+        url: "The link must be a full address starting with https://.",
+        urlRequired: "Fill in the download link before raising the minimum build.",
+      },
+    },
     features: {
       title: "App features",
       description: "Show or hide features in the Chauffy app for everyone. A trip or attendance already in progress can still be finished.",

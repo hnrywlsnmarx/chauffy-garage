@@ -56,6 +56,11 @@ export type UserValues = {
   whatsapp: string;
 };
 
+export type AppReleaseValues = {
+  minBuild: string;
+  downloadUrl: string;
+};
+
 export type HolidayValues = {
   date: string;
   name: string;
@@ -616,6 +621,52 @@ export async function setMenuVisible(_prev: DeleteState, formData: FormData): Pr
 
   refresh();
   return { error: null };
+}
+
+export async function saveAppRelease(
+  _prev: FormState<AppReleaseValues>,
+  formData: FormData,
+): Promise<FormState<AppReleaseValues>> {
+  const t = settingsText(formData);
+  const e = t.appRelease.errors;
+  const values: AppReleaseValues = {
+    minBuild: String(formData.get("min_build") ?? "").trim(),
+    downloadUrl: String(formData.get("download_url") ?? "").trim(),
+  };
+  const fail = (error: string): FormState<AppReleaseValues> => ({ error, values, ok: false });
+
+  if (!/^\d{1,7}$/.test(values.minBuild) || Number(values.minBuild) > 1_000_000) {
+    return fail(e.build);
+  }
+  const minBuild = Number(values.minBuild);
+  if (values.downloadUrl !== "" && !/^https:\/\/\S+$/.test(values.downloadUrl)) {
+    return fail(e.url);
+  }
+  if (minBuild > 0 && values.downloadUrl === "") {
+    return fail(e.urlRequired);
+  }
+
+  const supabase = await adminClient();
+  if (!supabase) {
+    return fail(t.errors.notAllowed);
+  }
+
+  const { error } = await supabase.rpc("set_app_release", {
+    p_min_build_number: minBuild,
+    p_download_url: values.downloadUrl || null,
+  });
+  if (error) {
+    return fail(
+      rpcMessage(
+        error,
+        { invalid_build_number: e.build, invalid_download_url: e.url, download_url_required: e.urlRequired },
+        t,
+      ),
+    );
+  }
+
+  refresh();
+  return { error: null, values: null, ok: true };
 }
 
 export async function setFeatureEnabled(_prev: DeleteState, formData: FormData): Promise<DeleteState> {

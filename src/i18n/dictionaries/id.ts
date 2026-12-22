@@ -324,6 +324,23 @@ export const id: Dictionary = {
       notAllowed: "Hanya admin yang boleh mengubah ini.",
       failed: "Gagal menyimpan. Coba lagi.",
     },
+    appRelease: {
+      title: "Versi app",
+      description: "Paksa driver dan direktur memakai app Chauffy terbaru. Versi di bawah build minimal tidak bisa absen masuk/pulang, mulai perjalanan, request jemput, mengajukan cuti, atau menandai stand by, dan mulai build 7 app menampilkan layar update dengan link download.",
+      notBlocking: "Tidak ada versi yang diblokir",
+      blocking: "Memblokir build di bawah {build}",
+      updatedAt: "Terakhir diubah {date}",
+      minBuild: "Build minimal",
+      minBuildHint: "Angka setelah + di pubspec.yaml (1.1.5+7 → 7). 0 = tidak ada versi yang diblokir.",
+      downloadUrl: "Link download APK",
+      downloadUrlHint: "Dibuka oleh tombol Download update. Harus diawali https://. Wajib diisi kalau build minimal di atas 0.",
+      warning: "Upload APK baru ke link itu dulu, baru naikkan build minimal. Panel sendiri tidak pernah diblokir.",
+      errors: {
+        build: "Build minimal harus bilangan bulat 0 sampai 1000000.",
+        url: "Link harus alamat lengkap yang diawali https://.",
+        urlRequired: "Isi link download dulu sebelum menaikkan build minimal.",
+      },
+    },
     features: {
       title: "Fitur aplikasi",
       description: "Tampilkan atau sembunyikan fitur di aplikasi Chauffy untuk semua orang. Perjalanan atau absensi yang sedang berjalan tetap bisa diselesaikan.",
