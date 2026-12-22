@@ -140,7 +140,7 @@ export function runningSplit(
   const worked = elapsed - Math.min(elapsed, day.lunch_seconds);
   const base = deductsLunch ? worked : elapsed;
   const overtime = day.is_full_overtime ? base : Math.max(base - day.standard_seconds, 0);
-  return { normalSeconds: Math.max(worked - overtime, 0), overtimeSeconds: overtime };
+  return { normalSeconds: Math.max(worked - overtime, 0), overtimeSeconds: 0 };
 }
 
 export type DayType = "working" | "weekend" | "collective" | "national";

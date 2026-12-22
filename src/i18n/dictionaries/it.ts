@@ -104,6 +104,7 @@ export const it: Dictionary = {
     clockedIn: "Entrata {time}",
     clockedOut: "uscita {time}",
     workedSoFar: "finora {duration}",
+    lunchDeducted: "pausa pranzo di {duration} già tolta",
     workedDone: "lavorate {duration}",
     overtimeShort: "straordinario {duration}",
     countedFrom: "conteggiate dalle {time}",

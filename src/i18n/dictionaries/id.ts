@@ -104,6 +104,7 @@ export const id: Dictionary = {
     clockedIn: "Absen masuk {time}",
     clockedOut: "absen pulang {time}",
     workedSoFar: "{duration} terhitung sejauh ini",
+    lunchDeducted: "sudah dipotong istirahat {duration}",
     workedDone: "kerja {duration}",
     overtimeShort: "overtime {duration}",
     countedFrom: "dihitung mulai {time}",

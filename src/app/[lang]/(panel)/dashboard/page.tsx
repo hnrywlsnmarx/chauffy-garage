@@ -633,12 +633,22 @@ function describePresence(
     );
   }
   if (!day.clock_out_at) {
+    const elapsed = elapsedSeconds(day, now);
+    const lunch = Math.min(elapsed, day.lunch_seconds);
     parts.push(
       d.workedSoFar.replace(
         "{duration}",
-        formatDurationWords(elapsedSeconds(day, now), t.common.units, locale)
+        formatDurationWords(elapsed - lunch, t.common.units, locale)
       )
     );
+    if (lunch > 0) {
+      parts.push(
+        d.lunchDeducted.replace(
+          "{duration}",
+          formatDurationWords(lunch, t.common.units, locale)
+        )
+      );
+    }
     return parts.join(" · ");
   }
   parts.push(

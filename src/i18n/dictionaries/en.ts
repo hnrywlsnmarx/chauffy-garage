@@ -102,6 +102,7 @@ export const en = {
     clockedIn: "Clocked in {time}",
     clockedOut: "clocked out {time}",
     workedSoFar: "{duration} counted so far",
+    lunchDeducted: "lunch break of {duration} already deducted",
     workedDone: "worked {duration}",
     overtimeShort: "overtime {duration}",
     countedFrom: "counted from {time}",
