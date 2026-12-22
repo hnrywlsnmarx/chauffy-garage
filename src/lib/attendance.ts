@@ -105,6 +105,21 @@ export function elapsedSeconds(day: AttendanceDay, now: Date): number {
   return Math.max(0, Math.floor((now.getTime() - new Date(day.count_start_at).getTime()) / 1000));
 }
 
+export function lateSeconds(day: AttendanceDay): number | null {
+  if (day.standard_seconds <= 0) {
+    return null;
+  }
+  const scheduled = Date.parse(`${day.work_date}T${day.work_start.slice(0, 8)}+07:00`);
+  return Math.max(0, Math.floor((new Date(day.clock_in_at).getTime() - scheduled) / 60_000) * 60);
+}
+
+export function shortSeconds(day: AttendanceDay): number | null {
+  if (day.standard_seconds <= 0 || day.state !== "closed" || day.worked_seconds === null) {
+    return null;
+  }
+  return Math.max(0, day.standard_seconds - day.worked_seconds);
+}
+
 export function runningWorkedSeconds(day: AttendanceDay, now: Date): number {
   if (day.worked_seconds !== null) {
     return day.worked_seconds;
@@ -142,12 +157,12 @@ export function dayBucket(day: Pick<AttendanceDay, "holiday_kind" | "is_weekend"
 
 export type BucketTotals = Record<
   DayBucket,
-  { days: number; normalSeconds: number; overtimeSeconds: number }
+  { days: number; normalSeconds: number; overtimeSeconds: number; lateSeconds: number; shortSeconds: number }
 >;
 
 export function bucketTotals(days: AttendanceDay[], now: Date): BucketTotals {
   const totals = Object.fromEntries(
-    dayBuckets.map((bucket) => [bucket, { days: 0, normalSeconds: 0, overtimeSeconds: 0 }]),
+    dayBuckets.map((bucket) => [bucket, { days: 0, normalSeconds: 0, overtimeSeconds: 0, lateSeconds: 0, shortSeconds: 0 }]),
   ) as BucketTotals;
   for (const day of days) {
     const total = totals[dayBucket(day)];
@@ -155,6 +170,8 @@ export function bucketTotals(days: AttendanceDay[], now: Date): BucketTotals {
     total.days += 1;
     total.normalSeconds += day.normal_seconds ?? Math.min(worked, day.standard_seconds);
     total.overtimeSeconds += day.overtime_seconds ?? 0;
+    total.lateSeconds += lateSeconds(day) ?? 0;
+    total.shortSeconds += shortSeconds(day) ?? 0;
   }
   return totals;
 }

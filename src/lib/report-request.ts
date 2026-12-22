@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { NextRequest } from "next/server";
-import { resolveLocale, type Locale } from "@/i18n/config";
+import { resolveLocale, timeZone, type Locale } from "@/i18n/config";
 import { en, type Dictionary } from "@/i18n/dictionaries/en";
 import { id } from "@/i18n/dictionaries/id";
 import { it } from "@/i18n/dictionaries/it";
@@ -90,7 +90,26 @@ export function reportDrivers(active: ReportDriver[], seen: { driver_id: string;
   return [...drivers.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function xlsxResponse(workbook: ArrayBuffer, filename: string): Response {
+function fileStamp(date: Date): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(date)
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}${parts.month}${parts.day}-${parts.hour}${parts.minute}${parts.second}`;
+}
+
+export function xlsxResponse(workbook: ArrayBuffer, name: string, generatedAt: Date): Response {
+  const filename = `${name}_${fileStamp(generatedAt)}.xlsx`;
   return new Response(workbook, {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

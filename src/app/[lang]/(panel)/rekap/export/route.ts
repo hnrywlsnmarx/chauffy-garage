@@ -29,5 +29,5 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/[lang]/rekap
     summary,
     trips: trips.data,
   });
-  return xlsxResponse(workbook, `chauffy-trips-${month.value}.xlsx`);
+  return xlsxResponse(workbook, `chauffy-trips-${month.value}`, context.generatedAt);
 }

@@ -9,6 +9,8 @@ import { currentLocale, getDictionary } from "@/i18n/dictionary";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import {
   bucketTotals,
+  lateSeconds,
+  shortSeconds,
   dayBuckets,
   elapsedSeconds,
   fetchAttendanceDays,
@@ -216,6 +218,15 @@ export default async function DashboardPage({
     0
   );
   const buckets = bucketTotals(attendanceDays, now);
+  const deficit = (measure: (day: AttendanceDay) => number | null) => {
+    const values = attendanceDays.map((day) => measure(day) ?? 0);
+    return {
+      seconds: values.reduce((total, value) => total + value, 0),
+      days: values.filter((value) => Math.round(value / 60) > 0).length,
+    };
+  };
+  const lateMonth = deficit(lateSeconds);
+  const shortMonth = deficit(shortSeconds);
   const calendar = workdayCalendar(policies, holidays.data);
   const holidayKinds = calendar.holidays;
   const attendedOn = new Set(
@@ -433,6 +444,24 @@ export default async function DashboardPage({
                   key: "worked",
                   label: d.cards.workedWithOvertime,
                   value: formatDuration(worked(attendanceDays)),
+                },
+              ]}
+            />
+            <StatGroup
+              title={d.cards.groups.lateShort}
+              note={fromAttendance}
+              items={[
+                {
+                  key: "late",
+                  label: d.cards.late,
+                  value: formatDuration(lateMonth.seconds),
+                  hint: d.cards.deficitDays.replace("{count}", String(lateMonth.days)),
+                },
+                {
+                  key: "short",
+                  label: d.cards.short,
+                  value: formatDuration(shortMonth.seconds),
+                  hint: d.cards.deficitDays.replace("{count}", String(shortMonth.days)),
                 },
               ]}
             />

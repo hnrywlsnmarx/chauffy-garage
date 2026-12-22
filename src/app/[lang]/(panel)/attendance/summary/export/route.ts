@@ -35,5 +35,5 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/[lang]/atten
   });
 
   const workbook = await buildAttendanceReport({ ...context, days, leaves: leaveDays, standBy });
-  return xlsxResponse(workbook, `chauffy-attendance-${month.value}.xlsx`);
+  return xlsxResponse(workbook, `chauffy-attendance-${month.value}`, context.generatedAt);
 }

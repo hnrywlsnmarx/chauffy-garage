@@ -2,7 +2,7 @@ import "server-only";
 import ExcelJS from "exceljs";
 import { timeZone, type Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/en";
-import { dayType, newestFirst, standByNote, type AttendanceDay, type StandByDay } from "@/lib/attendance";
+import { dayType, lateSeconds, newestFirst, shortSeconds, standByNote, type AttendanceDay, type StandByDay } from "@/lib/attendance";
 import type { LeaveDay } from "@/lib/leave";
 import { formatDate, formatMonth, formatTime, formatWeekday, isoWeekday } from "@/lib/format";
 import type { MonthRange } from "@/lib/month";
@@ -61,6 +61,7 @@ type ColumnSpec = {
   center?: boolean;
   total?: boolean;
   wrap?: boolean;
+  note?: string;
 };
 
 type SheetSpec = {
@@ -342,6 +343,8 @@ export async function buildAttendanceReport(input: AttendanceReportInput): Promi
     // { header: h.workedDecimal, width: 11, numFmt: "0.00", center: true },
     { header: h.standard, width: 11, numFmt: "[h]:mm", center: true },
     { header: h.overtime, width: 11, numFmt: "[h]:mm", center: true },
+    { header: h.late, width: 11, numFmt: "[h]:mm", center: true, note: a.lateInfo },
+    { header: h.short, width: 11, numFmt: "[h]:mm", center: true, note: a.shortInfo },
     { header: h.status, width: 30, wrap: true },
   ];
   const count = columns.length;
@@ -371,6 +374,10 @@ export async function buildAttendanceReport(input: AttendanceReportInput): Promi
     cell.font = { bold: true };
     cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
     cell.border = grid;
+    const note = columns[index - 1].note;
+    if (note) {
+      cell.note = note;
+    }
   }
 
   const attendanceRows: (
@@ -433,6 +440,8 @@ export async function buildAttendanceReport(input: AttendanceReportInput): Promi
       // day.worked_seconds === null ? null : Math.round(day.worked_seconds / 36) / 100,
       durationValue(day.standard_seconds),
       durationValue(day.overtime_seconds),
+      durationValue(lateSeconds(day)),
+      durationValue(shortSeconds(day)),
       status.join(" · "),
     ];
     for (let column = 1; column <= count; column += 1) {
@@ -467,6 +476,11 @@ export async function buildAttendanceReport(input: AttendanceReportInput): Promi
     cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
   }
   sheet.getRow(legendRow).height = 30;
+  [a.lateInfo, a.shortInfo].forEach((text, offset) => {
+    const cell = sheet.getCell(legendRow + 2 + offset, 1);
+    cell.value = text;
+    cell.font = { italic: true, color: { argb: "FF555555" } };
+  });
 
   sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: count } };
 

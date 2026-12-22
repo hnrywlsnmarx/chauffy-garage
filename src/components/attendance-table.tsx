@@ -1,7 +1,8 @@
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionaries/en";
-import { dayType, standByNote, type AttendanceDay, type DayType, type StandByDay } from "@/lib/attendance";
+import { dayType, lateSeconds, shortSeconds, standByNote, type AttendanceDay, type DayType, type StandByDay } from "@/lib/attendance";
 import type { LeaveDay } from "@/lib/leave";
+import { InfoHeader } from "@/components/info-header";
 import { formatDate, formatDecimalHours, formatDuration, formatTime, formatWeekday, isoWeekday } from "@/lib/format";
 
 const stateStyle: Record<AttendanceDay["state"], string> = {
@@ -84,6 +85,12 @@ export function AttendanceTable({
               {/* <th className={right}>{a.workedDecimal}</th> */}
               <th className={right}>{a.standard}</th>
               <th className={right}>{a.overtime}</th>
+              <th className={right}>
+                <InfoHeader id="attendance-info-late" label={a.late} text={a.lateInfo} t={t} />
+              </th>
+              <th className={right}>
+                <InfoHeader id="attendance-info-short" label={a.short} text={a.shortInfo} t={t} />
+              </th>
               <th className="px-4 py-3">{a.status}</th>
             </tr>
           </thead>
@@ -96,7 +103,7 @@ export function AttendanceTable({
                     <td className="whitespace-nowrap px-4 py-3">{formatDate(row.work_date, locale)}</td>
                     <td className="whitespace-nowrap px-4 py-3">{formatWeekday(isoWeekday(row.work_date), locale)}</td>
                     <td className="whitespace-nowrap px-4 py-3">{row.driver_name}</td>
-                    <td colSpan={7} className="px-4 py-3 text-slate-600">
+                    <td colSpan={9} className="px-4 py-3 text-slate-600">
                       {standByNote(row, t, locale)}
                     </td>
                     <td className="px-4 py-3">
@@ -112,7 +119,7 @@ export function AttendanceTable({
                     <td className="whitespace-nowrap px-4 py-3">{formatDate(row.work_date, locale)}</td>
                     <td className="whitespace-nowrap px-4 py-3">{formatWeekday(isoWeekday(row.work_date), locale)}</td>
                     <td className="whitespace-nowrap px-4 py-3">{row.driver_name}</td>
-                    <td colSpan={7} className="px-4 py-3 text-slate-600">
+                    <td colSpan={9} className="px-4 py-3 text-slate-600">
                       {row.type_name}
                     </td>
                     <td className="px-4 py-3">
@@ -136,6 +143,8 @@ export function AttendanceTable({
                   {/* <td className={right}>{formatDecimalHours(row.worked_seconds, locale) ?? dash}</td> */}
                   <td className={right}>{formatDuration(row.standard_seconds)}</td>
                   <td className={right}>{formatDuration(row.overtime_seconds) ?? dash}</td>
+                  <Deficit seconds={lateSeconds(row)} empty={dash} />
+                  <Deficit seconds={shortSeconds(row)} empty={dash} />
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1">
                       <span className={`${badge} ${stateStyle[row.state]}`}>{a.states[row.state]}</span>
@@ -157,6 +166,15 @@ export function AttendanceTable({
           </li>
         ))}
       </ul>
+      <ul className="space-y-0.5 text-xs text-slate-500">
+        <li>{a.lateInfo}</li>
+        <li>{a.shortInfo}</li>
+      </ul>
     </div>
   );
+}
+
+function Deficit({ seconds, empty }: { seconds: number | null; empty: string }) {
+  const tone = seconds !== null && Math.round(seconds / 60) > 0 ? "font-semibold text-red-700" : "text-slate-400";
+  return <td className={`px-4 py-3 text-right ${tone}`}>{formatDuration(seconds) ?? empty}</td>;
 }

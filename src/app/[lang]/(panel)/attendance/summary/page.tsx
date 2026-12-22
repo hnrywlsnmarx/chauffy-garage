@@ -115,6 +115,8 @@ export default async function AttendanceSummaryPage({ searchParams }: PageProps<
                   [g.groups.attendance, (bucket) => String(buckets[bucket].days)],
                   [g.groups.hours, (bucket) => formatDuration(buckets[bucket].normalSeconds)],
                   [g.groups.overtime, (bucket) => formatDuration(buckets[bucket].overtimeSeconds)],
+                  [s.late, (bucket) => formatDuration(buckets[bucket].lateSeconds)],
+                  [s.short, (bucket) => formatDuration(buckets[bucket].shortSeconds)],
                 ];
                 return (
                   <div key={total.driver_id} className="rounded-2xl border border-slate-200 bg-white p-5">
@@ -149,6 +151,7 @@ export default async function AttendanceSummaryPage({ searchParams }: PageProps<
                       </table>
                     </div>
                     <p className="mt-2 text-xs text-slate-500">{s.hoursHint}</p>
+                    <p className="mt-1 text-xs text-slate-500">{s.lateHint}</p>
                     {/* <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-slate-100 pt-4 text-sm tabular-nums">
                       <dt className="text-slate-500">{s.daysPresent}</dt>
                       <dd className="text-right font-medium">{total.days_present}</dd>
