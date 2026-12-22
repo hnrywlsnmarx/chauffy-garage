@@ -59,6 +59,10 @@ export function activationOn(book: PolicyBook, date: string): PolicyActivation |
   return book.activations.find((activation) => activation.active_from <= date);
 }
 
+export function deductsLunchOn(book: PolicyBook): (date: string) => boolean {
+  return (date) => policyOn(book, date)?.overtime_deducts_lunch ?? true;
+}
+
 export function policyOn(book: PolicyBook, date: string): WorkPolicy | undefined {
   const activation = activationOn(book, date);
   return activation ? book.policies.find((policy) => policy.id === activation.policy_id) : undefined;

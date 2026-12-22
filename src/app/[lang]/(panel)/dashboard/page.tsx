@@ -28,6 +28,7 @@ import {
 } from "@/lib/leave";
 import { requireMenu } from "@/lib/menu-access";
 import {
+  deductsLunchOn,
   fetchPolicyBook,
   policyOn,
   ruleForDay,
@@ -213,11 +214,9 @@ export default async function DashboardPage({
   );
   const worked = (days: AttendanceDay[]) =>
     days.reduce((total, day) => total + runningWorkedSeconds(day, now), 0);
-  const overtimeMonth = attendanceDays.reduce(
-    (total, day) => total + (day.overtime_seconds ?? 0),
-    0
-  );
-  const buckets = bucketTotals(attendanceDays, now);
+
+  const buckets = bucketTotals(attendanceDays, now, deductsLunchOn(policies));
+  const overtimeMonth = dayBuckets.reduce((total, bucket) => total + buckets[bucket].overtimeSeconds, 0);
   const deficit = (measure: (day: AttendanceDay) => number | null) => {
     const values = attendanceDays.map((day) => measure(day) ?? 0);
     return {

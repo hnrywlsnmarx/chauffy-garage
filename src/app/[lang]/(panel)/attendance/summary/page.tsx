@@ -17,7 +17,7 @@ import {
 import { formatDecimalHours, formatDuration, formatMonth } from "@/lib/format";
 import { expandLeaveDays, fetchActiveLeaves, isOnLeave } from "@/lib/leave";
 import { requireMenu } from "@/lib/menu-access";
-import { fetchPolicyBook, workdayCalendar } from "@/lib/policy";
+import { deductsLunchOn, fetchPolicyBook, workdayCalendar } from "@/lib/policy";
 import { currentDateValue, resolveMonth } from "@/lib/month";
 import { createClient } from "@/lib/supabase/server";
 
@@ -77,6 +77,7 @@ export default async function AttendanceSummaryPage({ searchParams }: PageProps<
     buckets: bucketTotals(
       days.filter((day) => day.driver_id === driverId),
       now,
+      deductsLunchOn(policies),
     ),
     resting: standBy.filter((day) => day.driver_id === driverId).length,
   });

@@ -128,6 +128,21 @@ export function runningWorkedSeconds(day: AttendanceDay, now: Date): number {
   return elapsed - Math.min(elapsed, day.lunch_seconds);
 }
 
+export function runningSplit(
+  day: AttendanceDay,
+  now: Date,
+  deductsLunch: boolean,
+): { normalSeconds: number; overtimeSeconds: number } {
+  if (day.state !== "open" || day.attendance_seconds !== null) {
+    return { normalSeconds: day.normal_seconds ?? 0, overtimeSeconds: day.overtime_seconds ?? 0 };
+  }
+  const elapsed = elapsedSeconds(day, now);
+  const worked = elapsed - Math.min(elapsed, day.lunch_seconds);
+  const base = deductsLunch ? worked : elapsed;
+  const overtime = day.is_full_overtime ? base : Math.max(base - day.standard_seconds, 0);
+  return { normalSeconds: Math.max(worked - overtime, 0), overtimeSeconds: overtime };
+}
+
 export type DayType = "working" | "weekend" | "collective" | "national";
 
 export function dayType(day: Pick<AttendanceDay, "holiday_kind" | "is_weekend">): DayType {
@@ -160,16 +175,20 @@ export type BucketTotals = Record<
   { days: number; normalSeconds: number; overtimeSeconds: number; lateSeconds: number; shortSeconds: number }
 >;
 
-export function bucketTotals(days: AttendanceDay[], now: Date): BucketTotals {
+export function bucketTotals(
+  days: AttendanceDay[],
+  now: Date,
+  deductsLunch: (date: string) => boolean,
+): BucketTotals {
   const totals = Object.fromEntries(
     dayBuckets.map((bucket) => [bucket, { days: 0, normalSeconds: 0, overtimeSeconds: 0, lateSeconds: 0, shortSeconds: 0 }]),
   ) as BucketTotals;
   for (const day of days) {
     const total = totals[dayBucket(day)];
-    const worked = runningWorkedSeconds(day, now);
+    const split = runningSplit(day, now, deductsLunch(day.work_date));
     total.days += 1;
-    total.normalSeconds += day.normal_seconds ?? Math.min(worked, day.standard_seconds);
-    total.overtimeSeconds += day.overtime_seconds ?? 0;
+    total.normalSeconds += split.normalSeconds;
+    total.overtimeSeconds += split.overtimeSeconds;
     total.lateSeconds += lateSeconds(day) ?? 0;
     total.shortSeconds += shortSeconds(day) ?? 0;
   }
